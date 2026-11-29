@@ -1,5 +1,7 @@
 # Figma Design Summary - ChromaDeck (vfF5g0hTALNbScBM4Nz1Y1)
 
+> **Archived:** Superseded by `DESIGN.md` and live Figma file `Clo1XFSUUYwmvmP8NNYqeb` (`ChromaDeck-WhatIf`).
+
 ## Color Tokens (Dark Theme)
 
 | Token | Value | Usage |

@@ -7,12 +7,13 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies & frontend build outputs
 node_modules
 dist
 dist-ssr
 *.local
 
-# Editor directories and files
+# Editor & OS files
 .vscode/*
 !.vscode/extensions.json
 .idea
@@ -23,24 +24,30 @@ dist-ssr
 *.sln
 *.sw?
 
-# Rust / Tauri build artifacts
+# Rust / Tauri & spike build artifacts
 src-tauri/target/
 spikes/**/target/
+spikes/**/Cargo.lock
 
-# Local agent tooling config (not part of the app)
-opencode.json
-opencode.json.bak
-opencode.json.bak2
-opencode.json.bak-memory-install
+# Test & QA artifacts
+test-results/
+playwright-report/
+.playwright-mcp/
+
+# Local AI / agent tooling & scratch (not part of the shipped app)
+.agents/
+.claude/
 .open-mem/
+.superpowers/
+.uizze/
+opencode.json
+opencode.json.bak*
+.opencode/*.bak*
 
-# Local video production project
+# Local video production projects
 /launch-teaser/
+/launch-video/
 
 # open-mem: Auto-generated folder context files.
 # Uncomment to exclude from version control (recommended for large projects):
 # **/AGENTS.md
-
-.superpowers/
-test-results/
-playwright-report/

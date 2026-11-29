@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-ChromaDeck is a Windows-only Tauri v2 desktop app (React 19 + TypeScript frontend, Rust backend) that manages per-monitor color presets (gamma, brightness, contrast, RGB gains, saturation, vibrance, hue, ICC profiles) across NVIDIA, Intel, and generic displays.
+ChromaDeck is a Windows-only Tauri v2 desktop app (React 19 + TypeScript frontend, Rust backend) that manages per-monitor color presets (gamma, brightness, contrast, RGB gains, saturation, vibrance, hue, ICC profiles, and opt-in DDC/CI hardware backlight) across NVIDIA, AMD, Intel, and generic displays.
 
 ## Commands
 
@@ -38,8 +38,9 @@ Before declaring work complete, `npm run build`, `npm test`, and `cargo test` sh
 - `src/App.tsx` holds most app state. Pure logic is extracted into `src/lib/*.ts` modules, each with a sibling `.test.ts` — that is where unit tests live (vitest runs in node, no DOM; components are not unit-tested).
 
 ### Rust backend (`src-tauri/src/`)
-- `backend/mod.rs` defines the vendor-neutral `ColorBackend` trait; implementations are NVIDIA (NVAPI, via `nvapi.rs` + `nvgamma.rs`, which reimplements NVCP transfer math), Intel (`backend/intel.rs`, dynamically loaded IGCL), and a GDI fallback. The backend is chosen **per physical display**, so hybrid laptops route panels independently. AMD falls back to GDI.
-- `color.rs` orchestrates an apply: ICC association (Mscms, vendor-neutral) plus the selected backend. `capabilities.rs` reports per-adjustment availability (including HDR → unsupported) to the editor/Apply dialog.
+- `backend/mod.rs` defines the vendor-neutral `ColorBackend` trait; implementations are NVIDIA (NVAPI, via `nvapi.rs` + `nvgamma.rs`, which reimplements NVCP transfer math), AMD (`backend/amd.rs`, dynamically loaded ADLX), Intel (`backend/intel.rs`, dynamically loaded IGCL), and a GDI fallback. The backend is chosen **per physical display**, so hybrid laptops route panels independently.
+- `color.rs` orchestrates an apply: ICC association (Mscms, vendor-neutral) plus the selected backend and optional DDC/CI backlight (`ddcci.rs`). `capabilities.rs` reports per-adjustment availability (including HDR/ACM via `display_events.rs`) to the editor/Apply dialog.
+- `hotkeys.rs` (Win32 `RegisterHotKey`), `schedule.rs` (time-of-day rules), `bundle.rs` (`.chromadeck.json` import/export), `cli.rs` (single-instance CLI flags), `tray.rs` (dynamic per-monitor tray submenus), and `diagnostics.rs` (redacted diagnostics export) provide background and headless workflows.
 - `monitor.rs` enumerates adapter→monitor trees with EDID identity. Monitors are keyed by `edid_id` everywhere (stable across reconnects); presets themselves are monitor-agnostic.
 - `store.rs` persists `presets.json`, `pins.json`, `applied.json`, `monitor_names.json`, `profiles/` under `%LOCALAPPDATA%\ChromaDeck\` (portable build: `data/` next to the exe; `CHROMADECK_DATA_DIR` overrides). Migrations write timestamped `.bak-*` backups first.
 - `enforce.rs` runs startup re-apply and a 10s drift-check loop that restores pinned presets. **Intel displays are deliberately skipped** by enforcement (their state lives in a runtime LUT that Reset depends on capturing).
@@ -49,8 +50,8 @@ Before declaring work complete, `npm run build`, `npm test`, and `cargo test` sh
 
 ## Design system and UI conventions
 
-- **Figma is authoritative for appearance** (file key `vfF5g0hTALNbScBM4Nz1Y1`); the existing app is authoritative for behavior. A reskin must not change flows, state, or Tauri integrations — functional changes need explicit user authorization. See `AGENTS.md` for the full rules (inspect before editing, use real Figma values via MCP, report unknown values instead of guessing, visual verification against Figma before claiming visual completion).
-- `DESIGN.md` is the current design spec (Flat Dark Minimal, mint `#5eead4` accent, Geist font).
+- **Figma is authoritative for appearance** (file key `Clo1XFSUUYwmvmP8NNYqeb`, `ChromaDeck-WhatIf`); the existing app is authoritative for behavior. A reskin must not change flows, state, or Tauri integrations — functional changes need explicit user authorization. See `AGENTS.md` for the full rules (inspect before editing, use real Figma values via MCP, report unknown values instead of guessing, visual verification against Figma before claiming visual completion).
+- `DESIGN.md` is the current design spec (Flat Dark Minimal, mint `#5eead4` accent, Instrument Sans + IBM Plex Mono fonts).
 - Design tokens are CSS custom properties in the `@theme` block of `src/App.css` (Tailwind v4, no tailwind.config). Use tokens, not magic values.
 - UI primitives in `src/components/ui/` follow shadcn `base-nova` conventions: `data-slot` attributes, `cva` variants, Base UI React primitives (Radix only for Slider). Icons: lucide-react.
 - Preset tag color is exposed as a `--tag` CSS variable and reused for state styling (`var(--tag, var(--color-primary))`).

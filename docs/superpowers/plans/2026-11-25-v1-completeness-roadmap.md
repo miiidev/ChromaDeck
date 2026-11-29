@@ -259,7 +259,7 @@
 
 ---
 
-## Phase 7: Accessibility Pass & `v1.0.0` Release Readiness — COMPLETE (Pending `v1.0.0` Release Tag)
+## Phase 7: Accessibility Pass & `v1.0.0` Release Readiness — COMPLETE (Tagged `v1.0.0`)
 
 **Goal:** Complete the deferred accessibility audit in `PRODUCT.md`, expand Playwright E2E coverage across all new workflows, update docs, and prepare `v1.0.0`.
 
