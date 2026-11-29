@@ -166,7 +166,13 @@ function App() {
   const [diagnosticsDone, setDiagnosticsDone] = useState(false);
   const [reapplying, setReapplying] = useState(false);
   const [reapplyDone, setReapplyDone] = useState(false);
+  const [liveAnnouncement, setLiveAnnouncement] = useState("");
   const confirmTimersRef = useRef<number[]>([]);
+
+  const announce = useCallback((text: string) => {
+    setLiveAnnouncement("");
+    window.setTimeout(() => setLiveAnnouncement(text), 20);
+  }, []);
 
   const flashConfirm = useCallback((setter: (v: boolean) => void, ms = 1400) => {
     setter(true);
@@ -180,6 +186,7 @@ function App() {
       window.clearTimeout(autoTimerRef.current);
     }
     setAutoMsg(message);
+    announce(message);
     autoTimerRef.current = window.setTimeout(() => {
       autoTimerRef.current = null;
       setAutoMsg(null);
@@ -192,6 +199,7 @@ function App() {
       window.clearTimeout(reapplyTimerRef.current);
     }
     setReapplyMsg(message);
+    announce(message);
     reapplyTimerRef.current = window.setTimeout(() => {
       reapplyTimerRef.current = null;
       setReapplyMsg(null);
@@ -204,6 +212,7 @@ function App() {
       window.clearTimeout(updateTimerRef.current);
     }
     setUpdateMsg(message);
+    announce(message);
     updateTimerRef.current = window.setTimeout(() => {
       updateTimerRef.current = null;
       setUpdateMsg(null);
@@ -611,6 +620,8 @@ function App() {
           for (const edid of edids) next[edid] = presetId;
           return next;
         });
+        const appliedPresetName = presets.find((p) => p.id === presetId)?.name ?? "Preset";
+        announce(`Applied ${appliedPresetName} to ${edids.length} monitor${edids.length === 1 ? "" : "s"}`);
         void fetchData(true);
       }}
       onRefresh={() => void fetchData(true)}
@@ -880,6 +891,10 @@ function App() {
           onApplied={(info) => {
             if (info) {
               setAppliedMap((prev) => ({ ...prev, [info.edid]: info.presetId }));
+              const presetName = presets.find((p) => p.id === info.presetId)?.name ?? "Preset";
+              const mon = monitors.find((m) => m.edid_id === info.edid);
+              const monName = mon?.alias || mon?.model || "monitor";
+              announce(`Applied ${presetName} to ${monName}`);
             }
             fetchData();
           }}
@@ -916,6 +931,16 @@ function App() {
           }}
         />
       )}
+
+      {/* ── Visually hidden polite live region for screen-reader announcements ── */}
+      <div
+        aria-live="polite"
+        aria-atomic="true"
+        data-slot="a11y-announcer"
+        className="sr-only"
+      >
+        {liveAnnouncement}
+      </div>
 
       {/* ── Drag overlay + undo toast (portals) ────────────────────────── */}
       <DragGhost />

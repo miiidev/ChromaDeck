@@ -257,9 +257,17 @@ export default function PresetCard({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       onApply(preset);
+    } else if (e.key === "e" || e.key === "E") {
+      e.preventDefault();
+      onEdit(preset);
+    } else if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      setDeleteError(null);
+      setShowDeleteModal(true);
     }
   };
 

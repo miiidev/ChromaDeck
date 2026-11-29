@@ -259,7 +259,7 @@
 
 ---
 
-## Phase 7: Accessibility Pass & `v1.0.0` Release Readiness
+## Phase 7: Accessibility Pass & `v1.0.0` Release Readiness — COMPLETE (Pending `v1.0.0` Release Tag)
 
 **Goal:** Complete the deferred accessibility audit in `PRODUCT.md`, expand Playwright E2E coverage across all new workflows, update docs, and prepare `v1.0.0`.
 
@@ -267,21 +267,21 @@
 **Files:**
 - Modify: `src/components/MonitorList.tsx`, `src/components/MonitorSidebar.tsx`, `src/components/PresetCard.tsx`, `src/components/PresetEditor.tsx`, `src/App.tsx`, `src/App.css`
 
-- [ ] **Step 1:** Implement arrow-key roving focus across the Preset grid/carousel (`ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown`, `Enter` to open ApplyDialog, `E` to edit, `Delete` to confirm delete) and Monitor cards.
-- [ ] **Step 2:** Add a visually hidden `aria-live="polite"` status region announcing apply outcomes, auto-apply transitions, pin changes, and reset results; verify 3px `--color-ring` focus visibility and ≥4.5:1 AA contrast on every new control and badge.
-- [ ] **Step 3:** Verify `prefers-reduced-motion: reduce` disables any new transitions/animations cleanly.
+- [x] **Step 1:** Implement arrow-key roving focus across the Preset grid/carousel (`ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown`, `Enter` to open ApplyDialog, `E` to edit, `Delete` to confirm delete) and Monitor cards.
+- [x] **Step 2:** Add a visually hidden `aria-live="polite"` status region announcing apply outcomes, auto-apply transitions, pin changes, and reset results; verify 3px `--color-ring` focus visibility and ≥4.5:1 AA contrast on every new control and badge.
+- [x] **Step 3:** Verify `prefers-reduced-motion: reduce` disables any new transitions/animations cleanly.
 
 ### Task 7.2: Playwright E2E Suite, Docs & `v1.0.0` Bump
 **Files:**
-- Create/Modify: `tests/editor-completeness.spec.ts`, `tests/portability-and-schedule.spec.ts`, `tests/keyboard-a11y.spec.ts`
-- Modify: `README.md`, `PRODUCT.md`, `DESIGN.md`, `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`
+- Create/Modify: `tests/phase1-editor.spec.ts`, `tests/phase4-portability-schedule.spec.ts`, `tests/phase6-ddcci-hdr.spec.ts`, `tests/whatif-visual-qa.spec.ts`, `tests/keyboard-a11y.spec.ts`
+- Modify: `README.md`, `PRODUCT.md`, `DESIGN.md`, `AGENTS.md`, `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`
 
-- [ ] **Step 1:** Add Playwright E2E tests covering RGB gains editing, numeric slider input, ICC attach/clear, bundle export/import UI, schedule dialog, and keyboard deck navigation in browser-preview mode.
-- [ ] **Step 2:** Update `README.md` (Display support matrix with AMD + DDC/CI, CLI flags table, hotkeys, bundle sharing, schedules), `PRODUCT.md` (mark Accessibility completed), and `DESIGN.md` (document new component slots).
-- [ ] **Step 3:** Run full release verification suite:
+- [x] **Step 1:** Add Playwright E2E tests covering RGB gains editing, numeric slider input, ICC attach/clear, bundle export/import UI, schedule dialog, and keyboard deck navigation in browser-preview mode.
+- [x] **Step 2:** Update `README.md` (Display support matrix with AMD + DDC/CI, CLI flags table, hotkeys, bundle sharing, schedules), `PRODUCT.md` (mark Accessibility completed), and `DESIGN.md` (document new component slots).
+- [x] **Step 3:** Run full release verification suite:
   - `npx tsc --noEmit`
   - `npm test`
   - `cargo test --manifest-path src-tauri/Cargo.toml`
   - `npm run build`
   - `npx playwright test`
-- [ ] **Step 4:** Bump version to `1.0.0` across `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json` (when authorized by user for release).
+- [x] **Step 4:** Bump version to `1.0.0` across `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json` (authorized for `v1.0.0` release).

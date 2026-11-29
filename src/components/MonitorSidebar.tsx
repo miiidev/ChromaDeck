@@ -400,13 +400,42 @@ function MonitorBayCard({
             ? { label: "APPLIED", color: activeAccent ?? "#5eead4" }
             : { label: "DEFAULT", color: "#5eead4" };
 
+  const displayName =
+    monitor.alias || monitor.model || monitor.device_name || monitor.edid_id.slice(0, 16);
+
+  const handleCardKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {
+      const bay = e.currentTarget.closest('[data-slot="calibration-bay"]');
+      if (!bay) return;
+      const cards = Array.from(bay.querySelectorAll<HTMLElement>('[data-slot="monitor-screen"]'));
+      const idx = cards.indexOf(e.currentTarget);
+      if (idx === -1) return;
+      let nextIdx = idx;
+      if (e.key === "ArrowUp") nextIdx = Math.max(0, idx - 1);
+      else if (e.key === "ArrowDown") nextIdx = Math.min(cards.length - 1, idx + 1);
+      else if (e.key === "Home") nextIdx = 0;
+      else if (e.key === "End") nextIdx = cards.length - 1;
+      if (nextIdx !== idx) {
+        e.preventDefault();
+        cards[nextIdx].focus();
+        cards[nextIdx].scrollIntoView({ block: "nearest" });
+      }
+    }
+  };
+
   return (
     <div
       data-drop-monitor={monitor.edid_id}
       data-drop-enabled={connected ? "true" : "false"}
       data-slot="monitor-screen"
+      role="region"
+      aria-label={`${displayName} — ${badgeTone.label}`}
+      tabIndex={0}
+      onKeyDown={handleCardKeyDown}
       className={cn(
-        "group/pad monitor-card-enter relative flex shrink-0 flex-col gap-3 rounded-[11px] border bg-surface-raised p-4 transition-[border-color,background-color,box-shadow] duration-[var(--motion-fast)]",
+        "group/pad monitor-card-enter relative flex shrink-0 flex-col gap-3 rounded-[11px] border bg-surface-raised p-4 outline-none transition-[border-color,background-color,box-shadow] duration-[var(--motion-fast)] focus-visible:ring-[3px] focus-visible:ring-ring",
         !connected && "border-dashed border-border-hover",
         connected && !activeAccent && !isHdr && "border-border-hover",
         isOfflineHover && "cursor-not-allowed border-destructive drop-shake",
@@ -933,6 +962,7 @@ export default function MonitorSidebar({
     <aside
       data-drop-panel="true"
       data-slot="calibration-bay"
+      aria-label="Connected monitors"
       className="shell-enter relative flex min-h-0 min-w-0 flex-1 flex-col gap-5 p-6 min-[1440px]:gap-6 min-[1440px]:p-8"
       style={{ ["--shell-delay" as string]: "60ms" }}
     >

@@ -4,7 +4,7 @@ This file establishes the mandatory rules for all agents working on ChromaDeck. 
 
 ## Design Authority
 
-- **Figma is authoritative for appearance.** The live Figma file key is `vfF5g0hTALNbScBM4Nz1Y1`.
+- **Figma is authoritative for appearance.** The live Figma file key is `Clo1XFSUUYwmvmP8NNYqeb` (`ChromaDeck-WhatIf`, superseding `vfF5g0hTALNbScBM4Nz1Y1`).
 - **The existing application is authoritative for behavior** unless the user explicitly requests functional changes.
 - A reskin changes visual presentation only — it does not change user flows, navigation, state, or Tauri integrations.
 - Functional changes must be separately authorized by the user.

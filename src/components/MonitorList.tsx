@@ -189,6 +189,7 @@ export default function MonitorList({
     }
   };
 
+  const deckSectionRef = useRef<HTMLElement>(null);
   const draggingDeckRef = useRef(false);
   const onDragStart = () => {
     draggingDeckRef.current = true;
@@ -529,17 +530,69 @@ export default function MonitorList({
     );
   }
 
+  const handleDeckKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const key = e.key;
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(key)) {
+      return;
+    }
+
+    const target = e.target instanceof HTMLElement ? e.target : null;
+    if (!target) return;
+
+    // Roving arrow-key focus when a preset card itself is focused
+    if (target.matches('[data-slot="card"]') && deckSectionRef.current) {
+      const cards = Array.from(
+        deckSectionRef.current.querySelectorAll<HTMLElement>('[data-slot="card"]'),
+      );
+      const currentIdx = cards.indexOf(target);
+      if (currentIdx === -1 || cards.length === 0) return;
+
+      let nextIdx = currentIdx;
+      if (key === "Home") {
+        nextIdx = 0;
+      } else if (key === "End") {
+        nextIdx = cards.length - 1;
+      } else if (key === "ArrowLeft") {
+        nextIdx = Math.max(0, currentIdx - 1);
+      } else if (key === "ArrowRight") {
+        nextIdx = Math.min(cards.length - 1, currentIdx + 1);
+      } else if (key === "ArrowDown" || key === "ArrowUp") {
+        // Compute live column count from card vertical offsets in the fluid grid
+        const firstTop = Math.round(cards[0].getBoundingClientRect().top);
+        const cols = Math.max(
+          1,
+          cards.filter((c) => Math.abs(Math.round(c.getBoundingClientRect().top) - firstTop) <= 4)
+            .length,
+        );
+        nextIdx =
+          key === "ArrowDown"
+            ? Math.min(cards.length - 1, currentIdx + cols)
+            : Math.max(0, currentIdx - cols);
+      }
+
+      if (nextIdx !== currentIdx) {
+        e.preventDefault();
+        const nextCard = cards[nextIdx];
+        nextCard.focus();
+        nextCard.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+      return;
+    }
+
+    if ((key === "ArrowLeft" || key === "ArrowRight") && shouldHandleArrowKeys(e.target)) {
+      e.preventDefault();
+      scrollByCard(key === "ArrowLeft" ? -1 : 1);
+    }
+  };
+
   return (
     <section
+      ref={deckSectionRef}
       data-slot="preset-deck"
+      aria-label="Preset library"
       className="flex min-h-0 min-w-0 flex-1 flex-col px-8 py-7 min-[1440px]:px-12 min-[1440px]:py-9"
-      onKeyDown={(e) => {
-        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-        if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-        if (!shouldHandleArrowKeys(e.target)) return;
-        e.preventDefault();
-        scrollByCard(e.key === "ArrowLeft" ? -1 : 1);
-      }}
+      onKeyDown={handleDeckKeyDown}
     >
       <LibraryScrollRoot
         header={
