@@ -41,9 +41,11 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  scrollBody = true,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
+  scrollBody?: boolean
 }) {
   return (
     <DialogPortal>
@@ -51,7 +53,7 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[8px] border border-border bg-surface-raised text-sm text-foreground outline-none sm:max-w-md data-open:animate-in data-open:fade-in-0 data-open:enter-shell-up data-closed:animate-out data-closed:fade-out-0 data-closed:exit-shell-down",
+          "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[12px] border border-border-hover bg-surface-raised text-sm text-foreground outline-none sm:max-w-md",
           className
         )}
         {...props}
@@ -61,7 +63,7 @@ function DialogContent({
             data-slot="dialog-close"
             render={
               <button
-                className="absolute top-4 right-4 z-20 shrink-0 rounded-[8px] border border-border bg-surface px-1 py-1 text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                className="absolute top-5 right-5 z-20 shrink-0 rounded-[8px] border border-border bg-surface p-1.5 text-muted-foreground transition-[background-color,border-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:border-white/22 hover:bg-surface-hover hover:text-foreground active:duration-[60ms] active:translate-y-[0.5px] focus-visible:outline-2 focus-visible:outline-ring"
                 type="button"
                 aria-label="Close"
               />
@@ -72,7 +74,10 @@ function DialogContent({
           </DialogPrimitive.Close>
         )}
         <div
-          className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto p-6"
+          className={cn(
+            "flex min-h-0 min-w-0 flex-1 flex-col gap-5 p-7",
+            scrollBody ? "overflow-x-hidden overflow-y-auto" : "overflow-hidden"
+          )}
           data-slot="dialog-inner"
         >
           {children}

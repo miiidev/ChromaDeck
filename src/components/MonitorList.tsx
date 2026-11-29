@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import type { Monitor, Preset } from "../lib/types";
+import type { Monitor, Preset, ScheduleRule } from "../lib/types";
 import PresetCard from "./PresetCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { ArrowLeftGlyph, ArrowRightGlyph } from "@/components/ui/icons";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Download, Plus, Search, Upload, X } from "lucide-react";
+import { Check, Download, GalleryHorizontalEnd, LayoutGrid, Plus, Search, Upload, X } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { exportPresets, importPresets } from "../lib/tauri";
 import { formatImportSummary } from "../lib/schedule";
 import { consumeStagger } from "../lib/motion";
+import { useScrollFade } from "../lib/useScrollFade";
 import { cn } from "cn";
 import {
   ALL_CATEGORIES,
@@ -33,40 +34,41 @@ interface Props {
   onPinChange: () => void;
   onApply: (preset: Preset) => void;
   appliedMap: Record<string, string>;
-  /** edid -> preset id for auto-applied presets; these stay in the library. */
   autoMap: Record<string, string>;
+  schedules?: ScheduleRule[];
   onPresetDuplicated?: (preset: Preset) => void;
   onPresetDeleted?: (id: string) => void;
   lastAddedId?: string | null;
   onStatusMessage?: (message: string) => void;
 }
 
-/** Loading skeleton */
-function SkeletonRow() {
+function SkeletonCartridge() {
   return (
-    <div className="rounded-[8px] border border-border bg-surface p-2">
-      <div className="flex h-[132px] flex-col gap-3 rounded-[8px] border border-transparent bg-surface p-4">
-        <Skeleton className="h-4 w-20" />
-        <Skeleton className="h-8 w-2/3" />
-        <Skeleton className="mt-auto h-6 w-full" />
+    <div className="flex h-[180px] flex-col overflow-hidden rounded-[8px] border border-border bg-surface">
+      <div className="bg-background px-3 py-2">
+        <Skeleton className="h-[13px] w-full" />
+      </div>
+      <div className="flex flex-1 flex-col gap-3 p-3">
+        <Skeleton className="h-4 w-2/3" />
+        <Skeleton className="h-8 w-full" />
+        <Skeleton className="mt-auto h-6 w-20" />
       </div>
     </div>
   );
 }
 
-/** Full empty state */
 function EmptyState({ onCreateNew }: { onCreateNew: () => void }) {
   return (
-    <div className="empty-state-enter flex flex-col items-center justify-center gap-3 py-6 text-center">
-      <div className="flex size-14 items-center justify-center rounded-[8px] border border-dashed border-border text-muted-foreground">
-        <svg className="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
-        </svg>
+    <div className="empty-state-enter flex flex-col items-center justify-center gap-3 py-10 text-center">
+      <div className="flex size-12 items-center justify-center rounded-[8px] border border-dashed border-border-hover text-muted-foreground">
+        <Plus className="size-5" strokeWidth={1.5} />
       </div>
-      <div className="flex flex-col gap-1.5">
-        <h3 className="font-display text-xl font-semibold tracking-[-0.48px] text-foreground">No presets yet</h3>
+      <div className="flex flex-col gap-1">
+        <h3 className="font-display text-[18px] font-semibold tracking-[-0.02em] text-foreground">
+          No presets yet
+        </h3>
         <p className="max-w-xs font-mono text-[10px] leading-relaxed text-muted-foreground">
-          Create your first colour preset to apply an ICC profile and gamma adjustment to a monitor.
+          Create your first colour preset to apply an ICC profile, curve adjustment, or hardware backlight to a monitor.
         </p>
       </div>
       <Button variant="default" size="sm" onClick={() => onCreateNew()}>
@@ -77,12 +79,66 @@ function EmptyState({ onCreateNew }: { onCreateNew: () => void }) {
   );
 }
 
-export default function MonitorList({ monitors, presets, loading, onEdit, onRefresh, onCreateNew, pins, onPinChange, onApply, appliedMap, autoMap, onPresetDuplicated, onPresetDeleted, lastAddedId, onStatusMessage }: Props) {
+export default function MonitorList({
+  monitors,
+  presets,
+  loading,
+  onEdit,
+  onRefresh,
+  onCreateNew,
+  pins,
+  onPinChange,
+  onApply,
+  appliedMap,
+  autoMap,
+  schedules = [],
+  onPresetDuplicated,
+  onPresetDeleted,
+  lastAddedId,
+  onStatusMessage,
+}: Props) {
   const carouselRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
   const [bundleBusy, setBundleBusy] = useState(false);
+  const [importDone, setImportDone] = useState(false);
+  const [exportDone, setExportDone] = useState(false);
+  const confirmTimersRef = useRef<number[]>([]);
+  const [query, setQuery] = useState("");
+
+  useEffect(
+    () => () => {
+      for (const id of confirmTimersRef.current) window.clearTimeout(id);
+    },
+    [],
+  );
+
+  const flashConfirm = (setter: (v: boolean) => void) => {
+    setter(true);
+    const id = window.setTimeout(() => setter(false), 1400);
+    confirmTimersRef.current.push(id);
+  };
+  const [categoryFilter, setCategoryFilter] = useState<string>(ALL_CATEGORIES);
+  const [libraryView, setLibraryView] = useState<"grid" | "carousel">(() => {
+    try {
+      return localStorage.getItem("chromadeck:library-view") === "carousel"
+        ? "carousel"
+        : "grid";
+    } catch {
+      return "grid";
+    }
+  });
+
+  const setView = (next: "grid" | "carousel") => {
+    if (next === libraryView) return;
+    applyFilters(() => setLibraryView(next));
+    try {
+      localStorage.setItem("chromadeck:library-view", next);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const handleImportBundle = async () => {
     if (bundleBusy) return;
@@ -98,6 +154,7 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
       const srcPath = typeof selected === "string" ? selected : null;
       if (!srcPath) return;
       const summary = await importPresets(srcPath);
+      flashConfirm(setImportDone);
       onStatusMessage?.(formatImportSummary(summary));
       onRefresh();
     } catch (err) {
@@ -121,6 +178,7 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
         : defaultFile;
       if (!destPath) return;
       const summary = await exportPresets(null, destPath);
+      flashConfirm(setExportDone);
       onStatusMessage?.(
         `Exported ${summary.exported_count} preset${summary.exported_count === 1 ? "" : "s"}${summary.icc_count > 0 ? ` · ${summary.icc_count} ICC` : ""}`,
       );
@@ -130,37 +188,16 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
       setBundleBusy(false);
     }
   };
-  const [query, setQuery] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState<string>(ALL_CATEGORIES);
-  const [libraryView, setLibraryView] = useState<"grid" | "carousel">(() => {
-    try {
-      return localStorage.getItem("chromadeck:library-view") === "carousel"
-        ? "carousel"
-        : "grid";
-    } catch {
-      return "grid";
-    }
-  });
-  const toggleLibraryView = () => {
-    setLibraryView((prev) => {
-      const next = prev === "grid" ? "carousel" : "grid";
-      try {
-        localStorage.setItem("chromadeck:library-view", next);
-      } catch {
-        // localStorage may be unavailable; keep in-memory state
-      }
-      return next;
-    });
-  };
+
   const draggingDeckRef = useRef(false);
-  const onDragStart = () => { draggingDeckRef.current = true; };
-  const onDragEnd = () => { draggingDeckRef.current = false; };
+  const onDragStart = () => {
+    draggingDeckRef.current = true;
+  };
+  const onDragEnd = () => {
+    draggingDeckRef.current = false;
+  };
   const transitionRef = useRef(false);
 
-  /** Run a filter-state update inside a View Transition so the carousel
-   *  crossfades between result sets instead of snapping. Falls back to a
-   *  plain update when the API is unavailable, reduced motion is requested,
-   *  or another transition is still in flight. */
   const applyFilters = useCallback((next: () => void) => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (
@@ -186,10 +223,6 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
     }
   }, []);
 
-  // Presets already applied to a CONNECTED monitor leave the library: they now
-  // live on that monitor's card until the monitor is reset or the apply is
-  // undone. Scoping to connected displays means a preset applied to a monitor
-  // that later disconnects returns here instead of being stranded.
   const connectedEdids = new Set(monitors.filter((m) => m.connected).map((m) => m.edid_id));
   const appliedPresetIds = new Set(
     Object.entries(appliedMap)
@@ -203,7 +236,6 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
   const filteredPresets = filterPresets(libraryPresets, query, categoryFilter);
   const isSearching = query.trim().length > 0 || categoryFilter !== ALL_CATEGORIES;
 
-  // Drop a filter whose category no longer exists (e.g. its presets were deleted).
   useEffect(() => {
     if (categoryFilter === ALL_CATEGORIES || categoryFilter === NO_CATEGORY) return;
     if (!categories.includes(categoryFilter)) setCategoryFilter(ALL_CATEGORIES);
@@ -217,7 +249,6 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
     searchRef.current?.focus();
   };
 
-  /** Recompute which arrows are actionable from the deck's live metrics. */
   const updateScrollState = useCallback(() => {
     const deck = carouselRef.current;
     if (!deck) {
@@ -229,8 +260,6 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
     setCanScrollRight(deck.scrollLeft < deck.scrollWidth - deck.clientWidth - 1);
   }, []);
 
-  /** Scroll to the next/previous card's snap position. Measures each card's
-   * actual start, so mixed card widths step exactly one card at a time. */
   const scrollByCard = useCallback((dir: 1 | -1) => {
     const deck = carouselRef.current;
     if (!deck || deck.children.length === 0) return;
@@ -238,9 +267,11 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
     const padLeft = parseFloat(getComputedStyle(deck).scrollPaddingLeft) || 0;
     const maxScroll = deck.scrollWidth - deck.clientWidth;
     const current = deck.scrollLeft;
-    // Snap target for each card: where scrollLeft must be for it to sit at the padded start.
     const stops = Array.from(deck.children, (card) =>
-      Math.min(maxScroll, Math.max(0, current + card.getBoundingClientRect().left - deckLeft - padLeft)),
+      Math.min(
+        maxScroll,
+        Math.max(0, current + card.getBoundingClientRect().left - deckLeft - padLeft),
+      ),
     );
     const target =
       dir === 1
@@ -250,11 +281,9 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
     deck.scrollTo({ left: target, behavior: reduced ? "auto" : "smooth" });
   }, []);
 
-  /** Arrow keys steer the deck only when focus sits on the deck or a card. */
   const shouldHandleArrowKeys = (target: EventTarget | null): boolean => {
     const el = target instanceof HTMLElement ? target : null;
     if (!el) return false;
-    // Form fields, sliders, dialogs and buttons own their arrow-key behaviour.
     if (
       el.closest(
         'input, textarea, select, [role="slider"], [contenteditable="true"], [contenteditable=""], [role="dialog"], button, a',
@@ -267,8 +296,6 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
     return card !== null && carouselRef.current?.contains(card) === true;
   };
 
-  // Keep the arrow disabled states in sync with real overflow (mount, resize,
-  // card count changes, view switches) instead of reading the ref during render.
   useEffect(() => {
     const deck = carouselRef.current;
     updateScrollState();
@@ -278,13 +305,10 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
     return () => ro.disconnect();
   }, [updateScrollState, filteredPresets.length, loading, libraryView]);
 
-  // Global "/" or Ctrl/Cmd+F shortcut jumps to preset search from anywhere
-  // (skipped while a modal dialog is open or while typing into a form field).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      const isFindShortcut =
-        (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f";
+      const isFindShortcut = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f";
       if (!isFindShortcut && e.key !== "/") return;
       if (document.querySelector('[role="dialog"]')) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
@@ -300,14 +324,32 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // A new query or category starts the result list from the first card.
   useEffect(() => {
     const deck = carouselRef.current;
     if (deck) deck.scrollLeft = 0;
     updateScrollState();
   }, [query, categoryFilter, updateScrollState]);
 
-  // Pre-compute preset cards for the carousel (avoids IIFE inside JSX)
+  // Live applied summary for the bottom tip bar
+  const liveAppliedMonitors = monitors.filter(
+    (m) => m.connected && (appliedMap[m.edid_id] || pins[m.edid_id] || autoMap[m.edid_id]),
+  );
+  const liveSummary =
+    liveAppliedMonitors.length === 0
+      ? "All displays at system default"
+      : liveAppliedMonitors.length === 1
+        ? `1 preset live on ${liveAppliedMonitors[0].alias || liveAppliedMonitors[0].model}`
+        : `${liveAppliedMonitors.length} presets live across displays`;
+  const liveAccent =
+    liveAppliedMonitors.length === 1
+      ? (() => {
+          const m = liveAppliedMonitors[0];
+          const pid = pins[m.edid_id] || autoMap[m.edid_id] || appliedMap[m.edid_id];
+          const p = presets.find((item) => item.id === pid);
+          return p?.color_tag && /^#[0-9a-fA-F]{6}$/.test(p.color_tag) ? p.color_tag : "#5eead4";
+        })()
+      : "#5eead4";
+
   const presetCards = filteredPresets.map((preset, i) => {
     const isStagger = !loading && filteredPresets.length > 0 && consumeStagger();
     return (
@@ -316,6 +358,7 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
         preset={preset}
         monitors={monitors}
         pins={pins}
+        schedules={schedules}
         onEdit={onEdit}
         onRefreshParent={onRefresh}
         onPinChange={onPinChange}
@@ -328,14 +371,13 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
         onDeleted={onPresetDeleted}
         onStatusMessage={onStatusMessage}
         highlightEnter={!isStagger && lastAddedId === preset.id}
-        className="min-w-[288px] shrink-0 snap-start"
+        className="w-[312px] shrink-0 snap-start"
         onDragStart={onDragStart}
         onDragEnd={onDragEnd}
       />
     );
   });
 
-  // Pre-computed carousel content (avoids nested JSX expressions inside the ternary)
   const allPresetsApplied = presets.length > 0 && libraryPresets.length === 0;
   const emptyPresetsContent = (
     <div className="flex min-h-44 flex-1 flex-col items-center justify-center gap-3 rounded-[8px] border border-dashed border-border bg-transparent py-8 text-center">
@@ -343,8 +385,8 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
         {allPresetsApplied ? "Every preset is applied to a monitor" : "No presets yet"}
       </p>
       {allPresetsApplied && (
-        <p className="max-w-xs font-mono text-[9px] leading-relaxed text-muted-foreground/80">
-          Drag a preset from a monitor onto another display to copy it.
+        <p className="max-w-xs font-mono text-[9px] leading-relaxed text-subtle-fg">
+          Drag a preset from a monitor bay onto another display to copy it.
         </p>
       )}
       <Button variant="default" size="sm" onClick={() => onCreateNew()}>
@@ -369,7 +411,7 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
     <div className="relative flex h-full flex-col">
       <div
         ref={carouselRef}
-        className="preset-deck carousel-scroll my-auto flex shrink-0 flex-row gap-4 overflow-x-auto px-12 scroll-px-12 snap-x snap-mandatory"
+        className="preset-deck carousel-scroll my-auto flex shrink-0 flex-row gap-4 overflow-x-auto px-12 py-2 scroll-px-12 snap-x snap-mandatory"
         onScroll={updateScrollState}
         onWheel={(e) => {
           if (draggingDeckRef.current) e.preventDefault();
@@ -381,7 +423,7 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
       <button
         type="button"
         data-carousel-arrow
-        className="absolute left-2 top-1/2 z-50 inline-flex -translate-y-1/2 shrink-0 items-center justify-center rounded-[8px] border border-border bg-surface px-2.5 py-2 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-default disabled:opacity-40 enabled:hover:bg-surface-hover enabled:hover:text-foreground"
+        className="absolute top-1/2 left-2 z-50 inline-flex -translate-y-1/2 shrink-0 items-center justify-center rounded-[8px] border border-border-hover bg-surface px-2 py-2 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-default disabled:opacity-40 enabled:hover:bg-surface-hover enabled:hover:text-foreground"
         onClick={() => scrollByCard(-1)}
         disabled={!canScrollLeft}
         aria-label="Scroll presets left"
@@ -391,7 +433,7 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
       <button
         type="button"
         data-carousel-arrow
-        className="absolute right-2 top-1/2 z-50 inline-flex -translate-y-1/2 shrink-0 items-center justify-center rounded-[8px] border border-border bg-surface px-2.5 py-2 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-default disabled:opacity-40 enabled:hover:bg-surface-hover enabled:hover:text-foreground"
+        className="absolute top-1/2 right-2 z-50 inline-flex -translate-y-1/2 shrink-0 items-center justify-center rounded-[8px] border border-border-hover bg-surface px-2 py-2 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-default disabled:opacity-40 enabled:hover:bg-surface-hover enabled:hover:text-foreground"
         onClick={() => scrollByCard(1)}
         disabled={!canScrollRight}
         aria-label="Scroll presets right"
@@ -402,13 +444,7 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
   );
 
   const gridContent = (
-    <div
-      className={cn(
-        "grid gap-4",
-        // Responsive columns: same logic as MonitorSidebar
-        "grid-cols-1 min-[760px]:grid-cols-2 min-[1000px]:grid-cols-3 min-[1450px]:grid-cols-4"
-      )}
-    >
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(276px,1fr))] gap-6 pb-4 min-[1440px]:gap-7">
       {filteredPresets.map((preset, i) => {
         const isStagger = !loading && filteredPresets.length > 0 && consumeStagger();
         return (
@@ -417,6 +453,7 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
             preset={preset}
             monitors={monitors}
             pins={pins}
+            schedules={schedules}
             onEdit={onEdit}
             onRefreshParent={onRefresh}
             onPinChange={onPinChange}
@@ -437,61 +474,55 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
     </div>
   );
 
-  // Early return when loading
   if (loading) {
     return (
-      <section className="shell-enter flex min-h-0 min-w-0 flex-1 flex-col" style={{ ["--shell-delay" as string]: "120ms" }}>
-        <div className="flex h-10 shrink-0 items-center border-b border-border pb-2">
-          <Skeleton className="h-3 w-24" />
+      <section
+        data-slot="preset-deck"
+        className="shell-enter flex min-h-0 min-w-0 flex-1 flex-col gap-5 px-6 py-5"
+        style={{ ["--shell-delay" as string]: "120ms" }}
+      >
+        <div className="flex h-[36px] shrink-0 items-center">
+          <Skeleton className="h-4 w-28" />
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-clip pt-4">
-          <div className="flex flex-row gap-4 overflow-hidden">
-            <div className="min-w-[288px] shrink-0">
-              <SkeletonRow />
-            </div>
-            <div className="min-w-[288px] shrink-0">
-              <SkeletonRow />
-            </div>
-            <div className="min-w-[288px] shrink-0">
-              <SkeletonRow />
-            </div>
-          </div>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(272px,1fr))] gap-4">
+          <SkeletonCartridge />
+          <SkeletonCartridge />
+          <SkeletonCartridge />
         </div>
       </section>
     );
   }
 
-  // Full empty state
   if (monitors.length === 0 && libraryPresets.length === 0) {
     return (
-      <section className="shell-enter flex min-h-0 min-w-0 flex-1 flex-col" style={{ ["--shell-delay" as string]: "120ms" }}>
-        <div className="flex h-10 shrink-0 items-center justify-between border-b border-border pb-2">
-          <span className="mono text-[12px] uppercase tracking-[0.14em] text-muted-foreground">
-            Presets (0)
+      <section
+        data-slot="preset-deck"
+        className="shell-enter flex min-h-0 min-w-0 flex-1 flex-col gap-4 px-5 py-4"
+        style={{ ["--shell-delay" as string]: "120ms" }}
+      >
+        <div className="flex shrink-0 items-center justify-between gap-2">
+          <span className="mono text-[11px] font-semibold uppercase tracking-[0.88px] text-muted-foreground">
+            PRESETS (0)
           </span>
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
+            <button
+              type="button"
               onClick={() => void handleImportBundle()}
               disabled={bundleBusy}
               title="Import presets from a .chromadeck.json bundle"
               aria-label="Import presets"
+              className="inline-flex h-[30px] items-center gap-[5px] rounded-[8px] border border-border-hover bg-surface px-2.5 font-display text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
             >
-              <Upload className="size-3.5" />
-              Import
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => onCreateNew()}
-            >
+              <Upload className="size-3 shrink-0" />
+              <span>Import</span>
+            </button>
+            <Button variant="default" size="sm" onClick={() => onCreateNew()} className="h-[30px] px-3 text-[12px]">
               <Plus className="size-3.5" />
               Create preset
             </Button>
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-clip pt-4">
+        <div className="min-h-0 flex-1 overflow-y-auto">
           <EmptyState onCreateNew={onCreateNew} />
         </div>
       </section>
@@ -500,7 +531,8 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
 
   return (
     <section
-      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      data-slot="preset-deck"
+      className="flex min-h-0 min-w-0 flex-1 flex-col px-8 py-7 min-[1440px]:px-12 min-[1440px]:py-9"
       onKeyDown={(e) => {
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
         if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -511,13 +543,14 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
     >
       <LibraryScrollRoot
         header={
-          <div className="flex h-10 shrink-0 items-center justify-between gap-4 border-b border-border pb-2">
-            <span className="mono min-w-0 truncate text-[12px] uppercase tracking-[0.14em] text-muted-foreground">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+            <span className="mono shrink-0 text-[12px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
               {isSearching
-                ? `Presets (${filteredPresets.length} of ${libraryPresets.length})`
-                : `Presets (${libraryPresets.length})`}
+                ? `PRESETS (${filteredPresets.length} OF ${libraryPresets.length})`
+                : `PRESETS (${libraryPresets.length})`}
             </span>
-            <div className="flex shrink-0 items-center gap-2">
+
+            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2.5">
               <Select
                 value={categoryFilter}
                 onValueChange={(value) => {
@@ -528,9 +561,17 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
                 <SelectTrigger
                   size="sm"
                   aria-label="Filter presets by category"
-                  className="w-[136px] font-body text-[12px] focus-visible:ring-1 focus-visible:ring-primary-border"
+                  className="h-[36px] w-[138px] shrink-0 rounded-[8px] border-border-hover bg-surface font-display text-[13px] font-medium focus-visible:ring-1 focus-visible:ring-primary-border min-[1220px]:w-[152px]"
                 >
-                  <SelectValue>{(value: string | null) => (value && value !== ALL_CATEGORIES ? (value === NO_CATEGORY ? "No category" : value) : "All categories")}</SelectValue>
+                  <SelectValue>
+                    {(value: string | null) =>
+                      value && value !== ALL_CATEGORIES
+                        ? value === NO_CATEGORY
+                          ? "No category"
+                          : value
+                        : "All categories"
+                    }
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={ALL_CATEGORIES}>All categories</SelectItem>
@@ -544,9 +585,10 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
                   )}
                 </SelectContent>
               </Select>
-              <div className="relative">
+
+              <div className="relative min-w-[140px] flex-1 max-w-[232px]">
                 <Search
-                  className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-subtle-fg"
                   aria-hidden="true"
                 />
                 <Input
@@ -554,8 +596,6 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
                   type="search"
                   value={query}
                   onChange={(e) => {
-                    // Capture now: the view-transition callback runs after the
-                    // synthetic event has been released.
                     const value = (e.target as HTMLInputElement).value;
                     applyFilters(() => setQuery(value));
                   }}
@@ -570,71 +610,136 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
                   aria-label="Search presets"
                   title="Search presets (/)"
                   className={cn(
-                    "h-8 w-[176px] rounded-[8px] py-1 pl-8 font-mono text-[12px] md:text-[12px] min-[1100px]:w-[210px] [&::-webkit-search-cancel-button]:appearance-none",
-                    isSearching ? "pr-7" : "pr-3",
+                    "h-[36px] w-full rounded-[8px] border-border-hover bg-surface py-1.5 pl-8 font-mono text-[12.5px] md:text-[12.5px] [&::-webkit-search-cancel-button]:appearance-none",
+                    isSearching ? "pr-8" : "pr-8",
                   )}
                 />
-                {isSearching && (
+                {isSearching ? (
                   <button
                     type="button"
                     aria-label="Clear filters"
                     title="Clear filters"
                     onClick={clearFilters}
-                    className="absolute top-1/2 right-1 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="absolute top-1/2 right-1.5 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-[5px] text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <X className="size-3" />
+                    <X className="size-3.5" />
                   </button>
+                ) : (
+                  <kbd
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded-[4px] bg-surface-raised px-1.5 py-0.5 font-mono text-[10.5px] text-subtle-fg"
+                  >
+                    /
+                  </kbd>
                 )}
               </div>
+
               <button
                 type="button"
                 onClick={() => void handleImportBundle()}
                 disabled={bundleBusy}
                 title="Import presets from a .chromadeck.json bundle"
                 aria-label="Import presets"
-                className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-border bg-transparent px-2 text-muted-foreground transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
+                className="btn-3d inline-flex h-[36px] items-center gap-1.5 rounded-[8px] border border-border-hover bg-surface px-3 font-display text-[12.5px] font-medium text-muted-foreground hover:border-white/22 hover:bg-surface-hover hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
               >
-                <Upload className="size-3.5 shrink-0" />
-                <span className="hidden font-body text-[12px] leading-none min-[1060px]:inline">Import</span>
+                {importDone ? (
+                  <Check className="icon-morph-in size-3.5 shrink-0 text-primary" strokeWidth={2.2} />
+                ) : (
+                  <Upload className="icon-nudge-up size-3.5 shrink-0" />
+                )}
+                <span className="hidden min-[1180px]:inline">
+                  {importDone ? "Imported" : "Import"}
+                </span>
               </button>
+
               <button
                 type="button"
                 onClick={() => void handleExportLibrary()}
                 disabled={bundleBusy || presets.length === 0}
                 title="Export all presets to a .chromadeck.json bundle"
                 aria-label="Export all presets"
-                className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-border bg-transparent px-2 text-muted-foreground transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
+                className="btn-3d inline-flex h-[36px] items-center gap-1.5 rounded-[8px] border border-border-hover bg-surface px-3 font-display text-[12.5px] font-medium text-muted-foreground hover:border-white/22 hover:bg-surface-hover hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
               >
-                <Download className="size-3.5 shrink-0" />
-                <span className="hidden font-body text-[12px] leading-none min-[1060px]:inline">Export</span>
+                {exportDone ? (
+                  <Check className="icon-morph-in size-3.5 shrink-0 text-primary" strokeWidth={2.2} />
+                ) : (
+                  <Download className="icon-nudge-down size-3.5 shrink-0" />
+                )}
+                <span className="hidden min-[1180px]:inline">
+                  {exportDone ? "Exported" : "Export"}
+                </span>
               </button>
-              <Button variant="secondary" size="sm" onClick={() => onCreateNew()}>
-                <Plus className="size-3.5" />
+
+              <Button
+                variant="default"
+                size="sm"
+                onClick={() => onCreateNew()}
+                className="h-[36px] gap-1.5 rounded-[8px] px-3.5 text-[13px]"
+              >
+                <Plus className="icon-spin-90 size-3.5" strokeWidth={2.3} />
                 Create preset
               </Button>
-              <button
-                type="button"
-                onClick={toggleLibraryView}
-                title={libraryView === "grid" ? "Switch to carousel" : "Switch to grid"}
-                className="inline-flex size-7 items-center justify-center rounded-[8px] text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-                aria-label={libraryView === "grid" ? "Switch to carousel" : "Switch to grid"}
+
+              {/* Segmented Grid / Carousel switcher with sliding active thumb */}
+              <div
+                role="group"
+                aria-label="Library view mode"
+                className="relative inline-flex h-[36px] items-center gap-[3px] rounded-[8px] border border-border bg-surface p-[3px]"
               >
-                {libraryView === "grid" ? (
-                  <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <rect x="3" y="3" width="7" height="7" rx="1" />
-                    <rect x="14" y="3" width="7" height="7" rx="1" />
-                    <rect x="14" y="14" width="7" height="7" rx="1" />
-                    <rect x="3" y="14" width="7" height="7" rx="1" />
-                  </svg>
-                ) : (
-                  <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <line x1="3" y1="6" x2="21" y2="6" />
-                    <line x1="3" y1="12" x2="21" y2="12" />
-                    <line x1="3" y1="18" x2="21" y2="18" />
-                  </svg>
-                )}
-              </button>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "pointer-events-none absolute top-[3px] left-[3px] size-[28px] rounded-[6px] bg-surface-hover transition-transform duration-[180ms] ease-[var(--ease-move)]",
+                    libraryView === "carousel" ? "translate-x-[31px]" : "translate-x-0",
+                  )}
+                />
+                <button
+                  type="button"
+                  onClick={() => setView("grid")}
+                  title="Grid view"
+                  aria-label="Grid view"
+                  aria-pressed={libraryView === "grid"}
+                  className={cn(
+                    "relative z-10 inline-flex size-[28px] items-center justify-center rounded-[6px] transition-[color] duration-[140ms] ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    libraryView === "grid"
+                      ? "text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <LayoutGrid className="size-3.5" strokeWidth={1.7} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView("carousel")}
+                  title="Carousel view"
+                  aria-label="Carousel view"
+                  aria-pressed={libraryView === "carousel"}
+                  className={cn(
+                    "relative z-10 inline-flex size-[28px] items-center justify-center rounded-[6px] transition-[color] duration-[140ms] ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    libraryView === "carousel"
+                      ? "text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <GalleryHorizontalEnd className="size-3.5" strokeWidth={1.7} />
+                </button>
+              </div>
             </div>
+          </div>
+        }
+        footer={
+          <div className="flex shrink-0 items-center justify-between gap-4 rounded-[9px] border border-border bg-surface px-5 py-3.5">
+            <span className="truncate font-body text-[13px] text-subtle-fg">
+              Tip: Drag a cartridge onto a monitor bay to apply — or drag between bays to copy.
+            </span>
+            <span
+              className="shrink-0 font-mono text-[12px]"
+              style={{
+                color: liveAppliedMonitors.length > 0 ? liveAccent : "var(--color-subtle-fg)",
+              }}
+            >
+              {liveSummary}
+            </span>
           </div>
         }
       >
@@ -650,82 +755,54 @@ export default function MonitorList({ monitors, presets, loading, onEdit, onRefr
   );
 }
 
-/** Plain scroll container. Edge fading is fully declarative now
- * (scroll-driven card animations in CSS); no scroll listeners, no
- * rAF, no dataset writes. The header lives outside the scrollport.
- *
- * When the runtime does NOT support CSS animation-timeline: view()
- * (suspected in older WebView2), an IntersectionObserver fallback
- * writes per-card --edge-o CSS variables and the .no-view-timeline
- * class activates companion CSS rules. Feature-detect runs once on
- * mount; on supporting runtimes the fallback installs nothing. */
-function LibraryScrollRoot({ header, children }: { header: ReactNode; children: ReactNode }) {
+function LibraryScrollRoot({
+  header,
+  footer,
+  children,
+}: {
+  header: ReactNode;
+  footer?: ReactNode;
+  children: ReactNode;
+}) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  useScrollFade(scrollRef);
 
-  // IntersectionObserver fallback for unsupported runtimes
   useEffect(() => {
     const scroll = scrollRef.current;
     if (!scroll) return;
-
-    // 1. Feature-detect CSS scroll-driven animations
     const supportsViewTimeline =
       typeof CSS !== "undefined" &&
       typeof CSS.supports === "function" &&
       CSS.supports("animation-timeline", "view()");
-    if (supportsViewTimeline) return; // CSS handles it — install nothing
-
-    // 2. Runtime guard: IntersectionObserver / MutationObserver present
+    if (supportsViewTimeline) return;
     if (typeof IntersectionObserver === "undefined" || typeof MutationObserver === "undefined") return;
-
-    // 3. Respect prefers-reduced-motion
     try {
       const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-      if (mq.matches) return; // reduced motion — cards stay fully opaque
+      if (mq.matches) return;
     } catch {
-      /* matchMedia unavailable — fall through */
+      /* ignore */
     }
-
-    // 4. Activate fallback CSS rules on the scroll container
     scroll.classList.add("no-view-timeline");
-
-    // 5. Dense thresholds: 0 to 1 step 0.05
-    const thresholds: number[] = [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1];
-
-    // 6. Create IntersectionObserver with scroll container as root
+    const thresholds = Array.from({ length: 21 }, (_, idx) => idx * 0.05);
     const io = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           const el = entry.target as HTMLElement;
-          // Map ratio r → min(1, r/0.35): fully opaque through the
-          // middle ~65%, fade occupies the outer ~35% at each edge,
-          // mirroring the 35/65 keyframe shoulders of card-edge-vanish.
           const opacity = Math.min(1, entry.intersectionRatio / 0.35);
           el.style.setProperty("--edge-o", String(opacity));
         }
       },
-      {
-        root: scroll,
-        threshold: thresholds,
-      },
+      { root: scroll, threshold: thresholds },
     );
-
-    // 7. Sync IO observations with .preset-deck children (initial + on changes)
     const syncCards = () => {
       const deck = scroll.querySelector(".preset-deck");
       if (!deck) return;
       io.disconnect();
-      for (const child of deck.children) {
-        io.observe(child);
-      }
+      for (const child of deck.children) io.observe(child);
     };
-
     syncCards();
-
-    // 8. Watch for grid changes (duplicate → new card, delete → removal)
     const mut = new MutationObserver(() => syncCards());
     mut.observe(scroll, { childList: true, subtree: true });
-
-    // 9. Cleanup on unmount — no observer leaks
     return () => {
       io.disconnect();
       mut.disconnect();
@@ -735,17 +812,18 @@ function LibraryScrollRoot({ header, children }: { header: ReactNode; children: 
 
   return (
     <div
-      className="shell-enter flex min-h-0 min-w-0 flex-1 flex-col"
+      className="shell-enter mx-auto flex min-h-0 w-full max-w-[1220px] min-w-0 flex-1 flex-col gap-6 min-[1440px]:gap-7"
       style={{ ["--shell-delay" as string]: "120ms" }}
     >
       {header}
       <div
         ref={scrollRef}
         data-drag-scroll="true"
-        className="min-h-0 flex-1 overflow-y-auto overflow-x-clip pt-4"
+        className="scroll-fade-y -mx-2 -mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-clip px-2 pt-2"
       >
         {children}
       </div>
+      {footer}
     </div>
   );
 }

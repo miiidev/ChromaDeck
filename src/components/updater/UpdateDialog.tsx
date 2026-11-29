@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback } from "react";
+import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
-  DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { UpdateInfo } from "@/lib/tauri";
@@ -26,7 +26,7 @@ interface Props {
   progress: number | null;
 }
 
-/** Dialog shown when an update check completes — whether or not an update exists. */
+/** Auto-updater dialog — Figma `04 · UpdateDialog` (400px). */
 export default function UpdateDialog({
   open,
   onClose,
@@ -43,82 +43,120 @@ export default function UpdateDialog({
   }, [onDownloadAndInstall]);
 
   const busy = kind === "downloading" || kind === "installing";
-
   const version = update?.version ?? "";
   const notes = update?.notes ?? null;
   const date = update?.date ?? null;
+  const metaLine = [version ? `v${version.replace(/^v/i, "")}` : null, date]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <Dialog open={open} onOpenChange={(isOpen) => {
-      if (!isOpen && !busy) onClose();
-    }}>
-      <DialogContent showCloseButton={!busy}>
-        <DialogHeader>
-          {kind === "up-to-date" ? (
-            <DialogTitle>You&rsquo;re up to date</DialogTitle>
-          ) : (
-            <DialogTitle>{kind === "error" ? "Update failed" : "Update available"}</DialogTitle>
+    <Dialog
+      open={open}
+      onOpenChange={(isOpen) => {
+        if (!isOpen && !busy) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-[440px]" showCloseButton={!busy}>
+        <div
+          className={
+            kind === "error"
+              ? "inline-flex size-11 items-center justify-center rounded-[10px] border border-destructive-border bg-destructive-subtle text-destructive-text"
+              : "inline-flex size-11 items-center justify-center rounded-[10px] border border-primary-border bg-primary-subtle text-primary"
+          }
+        >
+          <Sparkles className="size-5" strokeWidth={1.6} />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <DialogTitle className="font-display text-[22px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
+            {kind === "up-to-date"
+              ? "You\u2019re up to date"
+              : kind === "error"
+                ? "Update failed"
+                : "Update available"}
+          </DialogTitle>
+          {metaLine && (
+            <DialogDescription className="font-mono text-[12px] text-subtle-fg">
+              {metaLine}
+            </DialogDescription>
           )}
-          {date && (
-            <DialogDescription>{date}</DialogDescription>
-          )}
-        </DialogHeader>
+        </div>
+
         <div className="flex flex-col gap-3">
-          {kind === "error" && <p role="alert" className="text-sm text-destructive-text">{error}</p>}
-          {kind === "installing" && <p role="status" className="text-sm text-muted-foreground">Installing update… The app will close when the installer starts.</p>}
-          <div className="mono text-[12px] text-muted-foreground">
-            Version {version}
-          </div>
+          {kind === "error" && (
+            <p
+              role="alert"
+              className="rounded-[8px] border border-destructive-border bg-background px-3.5 py-2.5 font-mono text-[12px] text-destructive-text"
+            >
+              {error}
+            </p>
+          )}
+
+          {kind === "installing" && (
+            <p
+              role="status"
+              className="rounded-[8px] border border-primary-border bg-primary-subtle px-3.5 py-2.5 font-mono text-[12px] text-primary"
+            >
+              Installing update… The app will close when the installer starts.
+            </p>
+          )}
+
           {notes && kind !== "up-to-date" && (
-            <div className="mono whitespace-pre-line text-[10px] leading-relaxed text-foreground">
+            <div className="mono whitespace-pre-line rounded-[8px] border border-border bg-background px-3.5 py-3 text-[12px] leading-[1.65] text-muted-foreground">
               {notes}
             </div>
           )}
+
           {kind === "downloading" && (
-            <div className="flex flex-col gap-1.5">
-              <div className="flex justify-between mono text-[10px] text-muted-foreground">
-                <span>Downloading</span>
-                <span>{progress != null ? `${progress}%` : "…"}</span>
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between font-mono text-[12px]">
+                <span className="text-muted-foreground">Downloading</span>
+                <span className="font-semibold text-primary">
+                  {progress != null ? `${progress}%` : "…"}
+                </span>
               </div>
-              <div className="w-full bg-subtle-fg rounded-full h-1.5 overflow-hidden">
+              <div className="h-[7px] w-full overflow-hidden rounded-full bg-background">
                 <div
-                  className="bg-primary h-full"
+                  className="h-full bg-primary transition-[width] duration-150"
                   style={{ width: progress != null ? `${progress}%` : "0%" }}
                 />
               </div>
             </div>
           )}
         </div>
-        <DialogFooter>
+
+        <DialogFooter className="border-t-0 pt-1">
           {busy ? (
             <Button
               variant="outline"
+              size="sm"
               onClick={onClose}
               disabled
-              className="cursor-not-allowed opacity-50"
+              className="cursor-not-allowed border-border-hover bg-surface opacity-60"
             >
               Installing…
             </Button>
           ) : kind === "up-to-date" ? (
-            <Button onClick={onClose}>
+            <Button size="sm" onClick={onClose}>
               OK
             </Button>
           ) : kind === "error" ? (
             <>
-              <Button variant="outline" onClick={onClose}>
+              <Button variant="outline" size="sm" onClick={onClose}>
                 Close
               </Button>
-              <Button onClick={onRetry}>
+              <Button size="sm" onClick={onRetry}>
                 Check again
               </Button>
             </>
           ) : (
             <>
-              <Button variant="outline" onClick={onRemindMeLater}>
+              <Button variant="outline" size="sm" onClick={onRemindMeLater}>
                 Remind me later
               </Button>
-              <Button onClick={handleDownloadAndInstall}>
-                Download & install
+              <Button size="sm" onClick={handleDownloadAndInstall}>
+                Download &amp; install
               </Button>
             </>
           )}

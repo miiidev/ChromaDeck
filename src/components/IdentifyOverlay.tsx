@@ -10,13 +10,8 @@ interface Props {
 }
 
 /**
- * Fullscreen‑centered overlay shown on an identify‑* webview window.
- * Displays the monitor number in a giant font, the monitor's display
- * name prominently underneath, and a "CHROMADECK · monitor N of M"
- * caption. Resolves name/total via the backend on mount (the window
- * label only carries the number); props act as initial values.
- *
- * Uses shadcn‑style token classes only (bg-background, text-foreground, etc.).
+ * Fullscreen click-through Optical Calibration Reticle overlay shown on
+ * `identify-*` webview windows (Figma `04 · Identify Overlay HUD`).
  */
 export default function IdentifyOverlay({
   number,
@@ -39,7 +34,7 @@ export default function IdentifyOverlay({
         if (chainProp === undefined) setChain(info.chain ?? null);
       })
       .catch(() => {
-        // e.g. browser dev preview without Tauri backend: number only
+        // browser dev preview without Tauri backend: number only
       });
     return () => {
       live = false;
@@ -52,49 +47,59 @@ export default function IdentifyOverlay({
 
   return (
     <div
-      className="pointer-events-none fixed inset-0 flex select-none items-center justify-center"
+      data-slot="identify-hud"
+      className="pointer-events-none fixed inset-0 flex select-none items-center justify-center bg-background/55"
       style={
         prefersReducedMotion
           ? { transition: "none" }
           : { transition: "opacity var(--motion-standard) var(--ease-out)" }
       }
     >
-      {/* Card is sized in vmin so it reads the same on 1080p → 4K/ultrawide. */}
-      <div className="flex flex-col items-center gap-[2vmin] rounded-[8px] bg-background/70 px-[6vmin] py-[4vmin] backdrop-blur-sm">
-        {/* Giant monitor number */}
+      {/* Optical calibration crosshairs */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-white/[0.06]"
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-white/[0.06]"
+      />
+
+      {/* Four corner reticle brackets */}
+      <span aria-hidden="true" className="pointer-events-none absolute top-[4vmin] left-[4vmin] size-[3.5vmin] border-t-2 border-l-2 border-primary/45" />
+      <span aria-hidden="true" className="pointer-events-none absolute top-[4vmin] right-[4vmin] size-[3.5vmin] border-t-2 border-r-2 border-primary/45" />
+      <span aria-hidden="true" className="pointer-events-none absolute bottom-[4vmin] left-[4vmin] size-[3.5vmin] border-b-2 border-l-2 border-primary/45" />
+      <span aria-hidden="true" className="pointer-events-none absolute bottom-[4vmin] right-[4vmin] size-[3.5vmin] border-b-2 border-r-2 border-primary/45" />
+
+      {/* Center calibration card */}
+      <div className="relative flex flex-col items-center gap-[1.8vmin] rounded-[12px] border-[1.5px] border-primary/35 bg-surface/92 px-[7vmin] py-[4.5vmin] backdrop-blur-sm">
+        <p className="font-mono text-[clamp(11px,1.4vmin,18px)] font-medium uppercase tracking-[0.14em] text-primary">
+          CHROMADECK · MONITOR {number}
+          {total !== null && total !== undefined && total > 1 && ` OF ${total}`}
+        </p>
+
         <span
-          className="font-display text-[clamp(96px,22vmin,360px)] font-extrabold leading-none text-primary select-none"
+          className="font-display text-[clamp(96px,20vmin,320px)] font-bold leading-[0.95] tracking-[-0.04em] text-primary select-none"
           aria-label={`Monitor ${number}`}
         >
           {number}
         </span>
 
-        {/* Monitor display name — the point of the overlay */}
         {name && (
-          <p className="max-w-[min(80vw,60ch)] break-words text-center text-[clamp(20px,3.2vmin,48px)] font-semibold text-foreground">
+          <p className="max-w-[min(80vw,48ch)] break-words text-center font-display text-[clamp(20px,3vmin,44px)] font-semibold tracking-[-0.015em] text-foreground">
             {name}
           </p>
         )}
 
-        {/* Caption */}
-        <p className="text-[clamp(12px,1.6vmin,22px)] font-mono text-foreground/80 tracking-widest uppercase">
-          CHROMADECK · Monitor {number}
-          {total !== null && total !== undefined && total > 1 && (
-            <span className="text-foreground/60">
-              {" "}of {total}
-            </span>
-          )}
-        </p>
-
-        {/* Raw identity chain — diagnostics evidence, machine-parsable. */}
         {chain && (
-          <p className="max-w-[min(80vw,80ch)] break-all text-center font-mono text-[clamp(10px,1.3vmin,16px)] text-foreground/60">
-            <span className="uppercase tracking-widest text-foreground/70">
+          <div className="flex flex-col items-center gap-0.5 rounded-[8px] border border-border bg-background px-4 py-2.5 text-center font-mono">
+            <span className="text-[clamp(9px,1vmin,12px)] uppercase tracking-[0.08em] text-subtle-fg">
               Monitor identity chain
             </span>
-            <br />
-            {chain.includes("EDID=none") ? "EDID not available" : chain}
-          </p>
+            <span className="max-w-[min(78vw,72ch)] break-all text-[clamp(10px,1.2vmin,15px)] text-muted-foreground">
+              {chain.includes("EDID=none") ? "EDID not available" : chain}
+            </span>
+          </div>
         )}
       </div>
     </div>

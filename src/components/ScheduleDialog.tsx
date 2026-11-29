@@ -1,11 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Monitor, Preset, ScheduleRule } from "../lib/types";
 import { listSchedules, saveSchedules } from "../lib/tauri";
-import {
-  formatScheduleWindow,
-  isOvernightWindow,
-  validateScheduleRule,
-} from "../lib/schedule";
+import { isOvernightWindow, validateScheduleRule } from "../lib/schedule";
+import { scheduleTimelineSegments } from "../lib/spectrum";
+import { useScrollFade } from "../lib/useScrollFade";
 import {
   Dialog,
   DialogContent,
@@ -13,6 +11,7 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Checkbox, CheckboxIndicator } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -22,7 +21,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Clock, Moon, Plus, Trash2 } from "lucide-react";
+import { Clock, Moon, Plus, Sun, Trash2 } from "lucide-react";
+import { cn } from "cn";
 
 interface Props {
   open: boolean;
@@ -37,6 +37,8 @@ function monitorLabel(m: Monitor): string {
   return m.connected ? base : `${base} (offline)`;
 }
 
+const TIMELINE_TICKS = ["00:00", "06:00", "12:00", "18:00", "24:00"] as const;
+
 export default function ScheduleDialog({
   open,
   monitors,
@@ -48,6 +50,8 @@ export default function ScheduleDialog({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const rulesScrollRef = useRef<HTMLDivElement>(null);
+  useScrollFade(rulesScrollRef, [rules.length, loading, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -132,46 +136,69 @@ export default function ScheduleDialog({
     >
       <DialogContent
         data-slot="schedule-dialog"
-        className="flex max-h-[82vh] w-[min(92vw,620px)] max-w-[620px] sm:max-w-[620px] flex-col gap-4 rounded-[8px] border border-border bg-surface-raised p-6"
+        scrollBody={false}
+        className="flex max-h-[86vh] w-[min(94vw,780px)] max-w-[780px] sm:max-w-[780px] flex-col"
       >
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <Clock className="size-4 text-primary" aria-hidden="true" />
-            <DialogTitle className="font-display text-[17px] font-semibold tracking-[-0.02em] text-foreground">
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-2.5">
+            <Clock className="size-5 text-primary" aria-hidden="true" />
+            <DialogTitle className="font-display text-[22px] font-semibold tracking-[-0.02em] text-foreground">
               Display Schedules
             </DialogTitle>
           </div>
-          <DialogDescription className="font-body text-[12px] text-muted-foreground">
-            Automatically switch presets by local time of day. Overnight windows (e.g.{" "}
-            <span className="font-mono text-foreground">21:00</span> to{" "}
-            <span className="font-mono text-foreground">07:00</span>) wrap past midnight cleanly.
+          <DialogDescription className="font-body text-[13px] text-muted-foreground">
+            Automatically switch presets by local time of day. Overnight windows (21:00 → 07:00) wrap past midnight cleanly.
           </DialogDescription>
         </div>
 
-        <div className="rounded-[8px] border border-border bg-surface px-3 py-2 font-mono text-[10px] text-muted-foreground">
-          Precedence: Pinned monitor &gt; Active auto-apply &gt; Schedule &gt; Manual default
+        {/* ── Precedence breadcrumb strip ──────────────────────────── */}
+        <div
+          data-slot="schedule-precedence"
+          className="flex flex-wrap items-center gap-2 rounded-[9px] border border-border bg-background px-3.5 py-2.5"
+        >
+          <span className="mono text-[10.5px] tracking-[0.06em] uppercase text-subtle-fg">
+            PRECEDENCE
+          </span>
+          <span className="mono rounded-[5px] border border-border bg-surface px-2 py-1 text-[11px] font-medium text-muted-foreground">
+            1 · Pinned
+          </span>
+          <span className="mono text-[12px] text-subtle-fg" aria-hidden="true">›</span>
+          <span className="mono rounded-[5px] border border-border bg-surface px-2 py-1 text-[11px] font-medium text-muted-foreground">
+            2 · Auto-apply
+          </span>
+          <span className="mono text-[12px] text-subtle-fg" aria-hidden="true">›</span>
+          <span className="mono rounded-[5px] border border-primary-border bg-primary-subtle px-2 py-1 text-[11px] font-medium text-primary">
+            3 · Schedule
+          </span>
+          <span className="mono text-[12px] text-subtle-fg" aria-hidden="true">›</span>
+          <span className="mono rounded-[5px] border border-border bg-surface px-2 py-1 text-[11px] font-medium text-muted-foreground">
+            4 · Manual
+          </span>
         </div>
 
         {error && (
           <div
             role="alert"
-            className="rounded-[8px] border border-destructive/40 bg-destructive/10 px-3 py-2 font-mono text-[11px] text-destructive-text"
+            className="rounded-[8px] border border-destructive-border bg-destructive-subtle px-3.5 py-2.5 font-mono text-[12px] text-destructive-text"
           >
             {error}
           </div>
         )}
 
-        <div className="flex min-h-[120px] flex-1 flex-col gap-2.5 overflow-y-auto pr-1">
+        <div
+          ref={rulesScrollRef}
+          className="scroll-fade-y -mx-2 -mt-1 flex min-h-[150px] flex-1 flex-col gap-4 overflow-y-auto px-2 pt-1 pb-4"
+        >
           {loading ? (
-            <div className="flex flex-1 items-center justify-center py-8 font-mono text-[11px] text-muted-foreground">
+            <div className="flex flex-1 items-center justify-center py-8 font-mono text-[12px] text-muted-foreground">
               Loading schedules…
             </div>
           ) : rules.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-[8px] border border-dashed border-border py-8 text-center">
-              <p className="font-mono text-[11px] text-muted-foreground">
+            <div className="flex flex-1 flex-col items-center justify-center gap-2.5 rounded-[9px] border border-dashed border-border py-10 text-center">
+              <p className="font-mono text-[12.5px] text-muted-foreground">
                 No time-of-day schedules configured
               </p>
-              <p className="max-w-sm font-body text-[11px] text-muted-foreground/80">
+              <p className="max-w-md font-body text-[12.5px] text-subtle-fg">
                 {canAdd
                   ? "Add a schedule rule to automatically apply a warmer or lower-brightness preset at night."
                   : "Connect a monitor and create at least one preset before adding a schedule."}
@@ -180,31 +207,36 @@ export default function ScheduleDialog({
           ) : (
             rules.map((rule, index) => {
               const overnight = isOvernightWindow(rule.start_time, rule.end_time);
+              const timeline = scheduleTimelineSegments(rule.start_time, rule.end_time);
               const selectedMonitor = monitors.find((m) => m.edid_id === rule.edid_id);
               const selectedPreset = presets.find((p) => p.id === rule.preset_id);
+              const presetDot =
+                selectedPreset?.color_tag && /^#[0-9a-fA-F]{6}$/.test(selectedPreset.color_tag)
+                  ? selectedPreset.color_tag
+                  : "#5eead4";
+
               return (
                 <div
                   key={rule.id || index}
                   data-slot="schedule-rule-row"
-                  className="flex flex-col gap-2.5 rounded-[8px] border border-border bg-surface p-3"
+                  className={cn(
+                    "enter-slide-down flex flex-col gap-4 rounded-[10px] border border-border-hover bg-surface p-5 transition-[opacity,border-color] duration-[180ms] ease-[var(--ease-out)]",
+                    !rule.enabled && "opacity-55",
+                  )}
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label
-                      className="inline-flex cursor-pointer items-center"
-                      title={rule.enabled ? "Disable rule" : "Enable rule"}
+                  {/* Row 1: Checkbox + Monitor Select + Preset Select + Delete */}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Checkbox
+                      checked={rule.enabled}
+                      onCheckedChange={(checked) =>
+                        updateRule(index, { enabled: Boolean(checked) })
+                      }
+                      aria-label={`Enable schedule rule ${index + 1}`}
                     >
-                      <input
-                        type="checkbox"
-                        checked={rule.enabled}
-                        onChange={(e) =>
-                          updateRule(index, { enabled: e.target.checked })
-                        }
-                        aria-label={`Enable schedule rule ${index + 1}`}
-                        className="size-[14px] rounded-[4px] accent-[var(--color-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      />
-                    </label>
+                      <CheckboxIndicator />
+                    </Checkbox>
 
-                    <div className="min-w-[160px] flex-1">
+                    <div className="min-w-[170px] flex-1">
                       <Select
                         value={rule.edid_id}
                         onValueChange={(value) => {
@@ -216,7 +248,7 @@ export default function ScheduleDialog({
                         <SelectTrigger
                           size="sm"
                           aria-label={`Monitor for rule ${index + 1}`}
-                          className="w-full font-body text-[12px]"
+                          className="h-9 w-full rounded-[7px] border-border-hover bg-background font-display text-[13px] font-medium"
                         >
                           <SelectValue>
                             {selectedMonitor
@@ -234,7 +266,7 @@ export default function ScheduleDialog({
                       </Select>
                     </div>
 
-                    <div className="min-w-[160px] flex-1">
+                    <div className="min-w-[170px] flex-1">
                       <Select
                         value={rule.preset_id}
                         onValueChange={(value) => {
@@ -246,10 +278,19 @@ export default function ScheduleDialog({
                         <SelectTrigger
                           size="sm"
                           aria-label={`Preset for rule ${index + 1}`}
-                          className="w-full font-body text-[12px]"
+                          className="h-9 w-full rounded-[7px] border-border-hover bg-background font-display text-[13px] font-medium"
                         >
                           <SelectValue>
-                            {selectedPreset ? selectedPreset.name : "Select preset"}
+                            <span className="inline-flex min-w-0 items-center gap-2">
+                              <span
+                                aria-hidden="true"
+                                className="size-2 shrink-0 rounded-full"
+                                style={{ backgroundColor: presetDot }}
+                              />
+                              <span className="truncate">
+                                {selectedPreset ? selectedPreset.name : "Select preset"}
+                              </span>
+                            </span>
                           </SelectValue>
                         </SelectTrigger>
                         <SelectContent>
@@ -267,16 +308,17 @@ export default function ScheduleDialog({
                       onClick={() => removeRule(index)}
                       aria-label={`Delete schedule rule ${index + 1}`}
                       title="Remove rule"
-                      className="inline-flex size-7 shrink-0 items-center justify-center rounded-[8px] text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-[7px] text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <Trash2 className="size-3.5" />
+                      <Trash2 className="size-4" />
                     </button>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pl-5">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
-                        From
+                  {/* Row 2: FROM / TO time inputs + Overnight/Daytime badge */}
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <span className="font-mono text-[10.5px] uppercase text-subtle-fg">
+                        FROM
                       </span>
                       <Input
                         type="text"
@@ -290,10 +332,15 @@ export default function ScheduleDialog({
                             start_time: (e.target as HTMLInputElement).value,
                           })
                         }
-                        className="h-7 w-[72px] rounded-[6px] px-2 text-center font-mono text-[12px] tabular-nums"
+                        className={cn(
+                          "h-8 w-[76px] rounded-[7px] bg-background px-2 text-center font-mono text-[13px] font-medium tabular-nums",
+                          overnight
+                            ? "border-schedule-night/45"
+                            : "border-schedule-day/45",
+                        )}
                       />
-                      <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
-                        To
+                      <span className="font-mono text-[10.5px] uppercase text-subtle-fg">
+                        TO
                       </span>
                       <Input
                         type="text"
@@ -307,20 +354,57 @@ export default function ScheduleDialog({
                             end_time: (e.target as HTMLInputElement).value,
                           })
                         }
-                        className="h-7 w-[72px] rounded-[6px] px-2 text-center font-mono text-[12px] tabular-nums"
+                        className={cn(
+                          "h-8 w-[76px] rounded-[7px] bg-background px-2 text-center font-mono text-[13px] font-medium tabular-nums",
+                          overnight
+                            ? "border-schedule-night/45"
+                            : "border-schedule-day/45",
+                        )}
                       />
                     </div>
 
-                    <div className="flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
-                      {overnight && (
-                        <Moon
-                          className="size-3 text-primary"
-                          aria-hidden="true"
+                    {timeline && (
+                      <div
+                        className={cn(
+                          "inline-flex items-center gap-1.5 font-mono text-[11.5px]",
+                          timeline.overnight ? "text-schedule-night" : "text-schedule-day",
+                        )}
+                      >
+                        {timeline.overnight ? (
+                          <Moon className="size-3.5 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <Sun className="size-3.5 shrink-0" aria-hidden="true" />
+                        )}
+                        <span>
+                          {timeline.overnight ? "Overnight" : "Daytime"} · {timeline.durationHours}h window
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Row 3: Visual 24-hour timeline bar */}
+                  <div data-slot="schedule-timeline" className="flex flex-col gap-1.5">
+                    <div className="relative h-[12px] w-full overflow-hidden rounded-[6px] border border-border bg-background">
+                      {timeline?.segments.map((seg, segIdx) => (
+                        <span
+                          key={segIdx}
+                          className={cn(
+                            "absolute inset-y-0 transition-[background-color] duration-[180ms] ease-[var(--ease-out)]",
+                            timeline.overnight
+                              ? "bg-schedule-night/85"
+                              : "bg-schedule-day/85",
+                          )}
+                          style={{
+                            left: `${seg.leftPercent}%`,
+                            width: `${seg.widthPercent}%`,
+                          }}
                         />
-                      )}
-                      <span>
-                        {formatScheduleWindow(rule.start_time, rule.end_time)}
-                      </span>
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between font-mono text-[10px] text-subtle-fg">
+                      {TIMELINE_TICKS.map((tick) => (
+                        <span key={tick}>{tick}</span>
+                      ))}
                     </div>
                   </div>
                 </div>
@@ -332,18 +416,19 @@ export default function ScheduleDialog({
         <DialogFooter className="flex items-center justify-between gap-2 border-t border-border pt-3 sm:justify-between">
           <Button
             type="button"
-            variant="secondary"
+            variant="outline"
             size="sm"
             onClick={addRule}
             disabled={!canAdd || saving}
+            className="border-border-hover bg-surface"
           >
-            <Plus className="size-3.5" />
+            <Plus className="size-[13px]" />
             Add schedule
           </Button>
           <div className="flex items-center gap-2">
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="sm"
               onClick={onClose}
               disabled={saving}

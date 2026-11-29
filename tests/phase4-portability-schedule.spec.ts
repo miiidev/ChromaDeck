@@ -47,12 +47,14 @@ test("Phase 4: bundle import/export, diagnostics export, and schedule dialog wor
 
   const dialog = page.locator('[data-slot="schedule-dialog"]');
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("Precedence: Pinned monitor > Active auto-apply > Schedule > Manual default");
+  await expect(dialog.locator('[data-slot="schedule-precedence"]')).toContainText("1 · Pinned");
+  await expect(dialog.locator('[data-slot="schedule-precedence"]')).toContainText("3 · Schedule");
 
   await dialog.getByRole("button", { name: "Add schedule" }).click();
   const row = dialog.locator('[data-slot="schedule-rule-row"]').first();
   await expect(row).toBeVisible();
-  await expect(row).toContainText("21:00 – 07:00 (overnight)");
+  await expect(row).toContainText("Overnight · 10h window");
+  await expect(row.locator('[data-slot="schedule-timeline"]')).toBeVisible();
 
   // Screenshot ScheduleDialog with active overnight rule
   await page.screenshot({ path: `${SCRATCH_DIR}/phase4-schedule-dialog.png` });

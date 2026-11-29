@@ -19,7 +19,7 @@
   --color-foreground: #f4f1ea;
   --color-foreground-muted: #a1a7af;
   --color-muted-foreground: #a1a7af;
-  --color-subtle-fg: #858b94; /* ≥4.9:1 on every surface (was 3.5–4.3) */
+  --color-subtle-fg: #949ba5; /* ≥5.9:1 on every surface for crisp large-monitor legibility */
   --color-primary: #5eead4;
   --color-primary-foreground: #060608;
   --color-primary-subtle: rgba(94, 234, 212, 0.12);
@@ -27,16 +27,25 @@
   --color-destructive: #ef4444;
   --color-destructive-foreground: #ffffff;
   --color-destructive-text: #f87171; /* 6.5:1 AA on surface-raised */
+  --color-destructive-subtle: rgba(239, 68, 68, 0.14);
+  --color-destructive-border: rgba(239, 68, 68, 0.45);
   --color-warning: #fbbf24;
+  --color-warning-subtle: rgba(251, 191, 36, 0.12);
+  --color-warning-border: rgba(251, 191, 36, 0.4);
+  --color-rgb-red: #ef4444;
+  --color-rgb-green: #4ade80;
+  --color-rgb-blue: #60a5fa;
+  --color-schedule-night: #818cf8;
+  --color-schedule-day: #38bdf8;
   --color-ring: #5eead4;
 
   /* ─── Radius: one value for cards, buttons, inputs, dialogs, slots ─── */
   --radius-card: 8px;
 
-  /* ─── Typography ─── */
-  --font-display: "Geist", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --font-body: "Geist", ui-sans-serif, system-ui, sans-serif;
+  /* ─── Typography (ChromaDeck WhatIf: Instrument Sans + IBM Plex Mono) ─── */
+  --font-display: "Instrument Sans", "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, monospace;
+  --font-body: "Instrument Sans", "Geist", ui-sans-serif, system-ui, sans-serif;
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -72,7 +81,7 @@ h6,
 
 /* Product lockup */
 .logo-lockup {
-  height: 24px;
+  height: 28px;
   width: auto;
   display: block;
   flex-shrink: 0;
@@ -133,17 +142,29 @@ h6,
    ════════════════════════════════════════════════════════════════════════════ */
 
 :root {
-  --motion-micro: 80ms;
+  --motion-micro: 90ms;
   --motion-fast: 150ms;
-  --motion-standard: 250ms;
-  --motion-slow: 400ms;
-  --motion-slower: 600ms;
-  --motion-shell: 350ms;
+  --motion-standard: 220ms;
+  --motion-slow: 320ms;
+  --motion-slower: 520ms;
+  --motion-shell: 280ms;
   --ease-fluid: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-move: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-press: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* Tactile instant-response touch/click baseline for all interactive controls */
+button,
+[role="button"],
+[data-slot="hardware-toggle"],
+[data-slot="checkbox"],
+[data-slot="radio-group-item"],
+[data-slot="select-trigger"] {
+  touch-action: manipulation;
 }
 
 @keyframes motion-fade-in {
@@ -172,13 +193,134 @@ h6,
 }
 
 @keyframes motion-shell-up {
-  from { opacity: 0; transform: translateY(16px); }
+  from { opacity: 0; transform: translateY(10px); }
   to   { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes motion-shell-down {
   from { opacity: 1; transform: translateY(0); }
-  to   { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 0; transform: translateY(8px); }
+}
+
+@keyframes motion-dialog-in {
+  from { opacity: 0; transform: scale(0.96) translateY(6px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes motion-dialog-out {
+  from { opacity: 1; transform: scale(1) translateY(0); }
+  to   { opacity: 0; transform: scale(0.97) translateY(4px); }
+}
+
+@keyframes motion-check-pop {
+  from { opacity: 0; transform: scale(0.55); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+@keyframes motion-ghost-pickup {
+  from { opacity: 0; transform: scale(0.93) rotate(0deg); }
+  to   { opacity: 0.96; transform: scale(0.98) rotate(-0.5deg); }
+}
+
+/* ── #1 Prism Wave: light ripple across 8-swatch optical spectrum ── */
+
+@keyframes prism-wave {
+  0%   { transform: translateY(0) scaleY(1); filter: brightness(1); }
+  45%  { transform: translateY(-2px) scaleY(1.18); filter: brightness(1.32); }
+  100% { transform: translateY(0) scaleY(1); filter: brightness(1); }
+}
+
+.group\/card:hover [data-slot="preset-spectrum"] > span {
+  animation: prism-wave 360ms var(--ease-out) both;
+  animation-delay: calc(var(--swatch-i, 0) * 24ms);
+}
+
+/* ── #2 In-place icon confirmation morph ────────────────────────── */
+
+@keyframes icon-morph-in {
+  from { opacity: 0; transform: scale(0.55); filter: blur(1px); }
+  to   { opacity: 1; transform: scale(1); filter: blur(0); }
+}
+
+.icon-morph-in {
+  animation: icon-morph-in 180ms var(--ease-spring) both;
+}
+
+/* ── #3 Slider neutral-detent hardware notch pulse ──────────────── */
+
+@keyframes detent-notch-pulse {
+  0%   { transform: translate(-50%, -50%) scale(1); box-shadow: 0 0 0 0 rgba(94, 234, 212, 0.7); }
+  40%  { transform: translate(-50%, -50%) scaleX(1.5) scaleY(1.45); box-shadow: 0 0 10px 2px rgba(94, 234, 212, 0.55); }
+  100% { transform: translate(-50%, -50%) scale(1); box-shadow: 0 0 0 0 rgba(94, 234, 212, 0); }
+}
+
+.detent-pulse {
+  animation: detent-notch-pulse 280ms var(--ease-spring) both;
+}
+
+/* ── #4 Magnetic pointer-tracked specular glint on PresetCard ───── */
+
+[data-slot="card-glint"] {
+  background: radial-gradient(
+    240px circle at var(--glint-x, 50%) var(--glint-y, 50%),
+    color-mix(in srgb, var(--tag, var(--color-primary)) 12%, transparent),
+    transparent 70%
+  );
+  transition: opacity 220ms var(--ease-out);
+}
+
+/* ── #5 Semantic hover micro-triggers on action icons ───────────── */
+
+.icon-spin-90,
+.icon-nudge-spin,
+.icon-tick-tilt,
+.icon-nudge-down,
+.icon-nudge-up,
+.icon-sparkle {
+  transition: transform 180ms var(--ease-out);
+}
+
+button:not(:disabled):hover .icon-spin-90 {
+  transform: rotate(90deg);
+}
+
+button:not(:disabled):hover .icon-nudge-spin {
+  transform: rotate(45deg);
+}
+
+button:not(:disabled):hover .icon-tick-tilt {
+  transform: rotate(-14deg);
+}
+
+button:not(:disabled):hover .icon-nudge-down {
+  transform: translateY(1.5px);
+}
+
+button:not(:disabled):hover .icon-nudge-up {
+  transform: translateY(-1.5px);
+}
+
+button:not(:disabled):hover .icon-sparkle {
+  transform: scale(1.16) rotate(14deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .group\/card:hover [data-slot="preset-spectrum"] > span,
+  .icon-morph-in,
+  .detent-pulse {
+    animation: none !important;
+  }
+  [data-slot="card-glint"] {
+    display: none;
+  }
+  button:hover .icon-spin-90,
+  button:hover .icon-nudge-spin,
+  button:hover .icon-tick-tilt,
+  button:hover .icon-nudge-down,
+  button:hover .icon-nudge-up,
+  button:hover .icon-sparkle {
+    transform: none !important;
+  }
 }
 
 @keyframes motion-scale-in {
@@ -309,35 +451,141 @@ h6,
   animation: motion-fade-in reverse var(--motion-micro) var(--ease-out) forwards;
 }
 
-/* ── Signature press: translate 1px on active, ~80ms ──────────── */
+/* ── Unified lifted button hover feel ────────────────────────────
+   Clean flat rest state; hover lifts the button straight off the surface
+   with a soft floating shadow; press settles it flush. */
 
-[data-slot="button"]:not(:disabled):active {
-  translate: 1px 1px;
-  transition-duration: var(--motion-micro);
+.btn-3d {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition:
+    transform 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out),
+    background-color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out),
+    color 150ms var(--ease-out),
+    filter 150ms var(--ease-out),
+    opacity 150ms var(--ease-out);
+  transform: translateY(0);
+}
+
+.btn-3d:not(:disabled):hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+.btn-3d:not(:disabled):active {
+  transform: translateY(0.5px);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition-duration: 70ms;
+}
+
+.btn-3d-primary {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 2px 10px rgba(94, 234, 212, 0.14);
+}
+
+.btn-3d-primary:not(:disabled):hover {
+  filter: brightness(1.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 10px 24px rgba(94, 234, 212, 0.28);
+}
+
+.btn-3d-primary:not(:disabled):active {
+  filter: brightness(0.94);
+  box-shadow: 0 2px 8px rgba(94, 234, 212, 0.18);
+}
+
+.btn-3d-destructive {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 2px 10px rgba(239, 68, 68, 0.16);
+}
+
+.btn-3d-destructive:not(:disabled):hover {
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 10px 24px rgba(239, 68, 68, 0.3);
+}
+
+.btn-3d-destructive:not(:disabled):active {
+  filter: brightness(0.94);
+  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.18);
+}
+
+/* Hovering a PresetCard lifts its Apply button cleanly into focus */
+.group\/card:hover .btn-3d-card-apply {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 10px 22px rgba(94, 234, 212, 0.26);
+}
+
+.group\/card:hover .btn-3d-card-apply:active {
+  transform: translateY(0.5px);
+  box-shadow: 0 2px 8px rgba(94, 234, 212, 0.18);
+  transition-duration: 70ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-3d,
+  .btn-3d:hover,
+  .btn-3d:active,
+  .group\/card:hover .btn-3d-card-apply {
+    transform: none !important;
+  }
 }
 
 /* ── Button-in-Button: trailing icon circle physics ────────────── */
 
 [data-slot="button"]:not(:disabled):not(:active):hover [data-trailing-icon] {
-  translate: 3px 0;
-  scale: 1.06;
-  transition:
-    translate var(--motion-fast) var(--ease-fluid),
-    scale var(--motion-fast) var(--ease-fluid);
+  translate: 2px 0;
+  transition: translate var(--motion-fast) var(--ease-out);
 }
 
-/* ── Dialog timing override (bump from base-ui 100ms default) ──── */
+/* ── Dialog paired open/close (backdrop + surface share timing) ─── */
 
 [data-slot="dialog-overlay"] {
-  animation-duration: var(--motion-fast);
-  transition-duration: var(--motion-fast);
+  animation-duration: var(--motion-standard);
+  transition-duration: var(--motion-standard);
+  animation-timing-function: var(--ease-out);
+}
+
+[data-slot="dialog-overlay"][data-closed] {
+  animation-duration: 130ms;
+  animation-timing-function: var(--ease-exit);
+}
+
+[data-slot="dialog-content"][data-open] {
+  animation: motion-dialog-in var(--motion-standard) var(--ease-out) both;
+}
+
+[data-slot="dialog-content"][data-closed] {
+  animation: motion-dialog-out 130ms var(--ease-exit) both;
 }
 
 /* ── Select dropdown timing ──────────────────────────────────── */
 
 [data-slot="select-content"] {
-  animation-duration: var(--motion-fast);
-  transition-duration: var(--motion-fast);
+  animation-duration: 160ms;
+  transition-duration: 160ms;
+  animation-timing-function: var(--ease-out);
+}
+
+[data-slot="select-content"][data-closed] {
+  animation-duration: 110ms;
+  animation-timing-function: var(--ease-exit);
+}
+
+/* ── Checkbox & Radio spring check pop ────────────────────────── */
+
+[data-slot="checkbox-indicator"],
+[data-slot="radio-group-indicator"] {
+  animation: motion-check-pop 160ms var(--ease-spring) both;
 }
 
 /* ── View transition timing ──────────────────────────────────────
@@ -422,14 +670,23 @@ h6,
   animation: motion-slide-down var(--motion-micro) var(--ease-out) both;
 }
 
-/* ── Slider thumb grab scale ──────────────────────────────────── */
+/* ── Slider thumb hover & grab feedback (0ms drag lag on track) ── */
 
 [data-slot="slider-thumb"] {
-  transition: transform var(--motion-micro) var(--ease-spring);
+  transition:
+    transform 120ms var(--ease-spring),
+    border-color 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out);
+}
+
+[data-slot="slider-thumb"]:hover {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 4px rgba(94, 234, 212, 0.14);
 }
 
 [data-slot="slider-thumb"]:active {
-  transform: scale(1.1);
+  transform: scale(1.2);
+  box-shadow: 0 0 0 6px rgba(94, 234, 212, 0.2);
 }
 
 /* ── Save-state crossfade ──────────────────────────────────────── */
@@ -501,13 +758,19 @@ h6,
   animation: marquee-x 8s linear infinite;
 }
 
-/* ── Reduced motion — zero out all animation/transition durations ─ */
+/* ── Reduced motion — disable spatial motion, keep subtle color/opacity feedback ─ */
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    animation-duration: 0s !important;
-    animation-delay: 0s !important;
-    transition-duration: 0s !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+  [data-slot="button"]:active,
+  [data-slot="slider-thumb"]:hover,
+  [data-slot="slider-thumb"]:active {
+    transform: none !important;
   }
 }
 
@@ -518,47 +781,46 @@ h6,
   border-color: var(--color-border-hover);
 }
 
-/* ── Icon strip buttons: subtle icon rotation on hover ─────────── */
+/* ── Carousel arrows: clean surface & directional nudge ────────── */
 
-[data-slot="card"] button:hover svg {
-  scale: 1.1;
-  rotate: 2deg;
-  transition: scale var(--motion-fast) var(--ease-out), rotate var(--motion-fast) var(--ease-out);
+[data-carousel-arrow] svg {
+  transition: transform 140ms var(--ease-out);
 }
 
-/* ── Carousel arrows: icon scale on hover ──────────────────────── */
-
-[data-carousel-arrow]:hover svg {
-  scale: 1.1;
-  transition: scale var(--motion-fast) var(--ease-out);
+[data-carousel-arrow]:active {
+  transform: translateY(calc(-50% + 0.5px));
 }
 
 /* ── PresetCard ring crossfade ──────────────────────────────────── */
 
 .card-ring {
-  transition: translate var(--motion-micro) var(--ease-out),
-              border-color var(--motion-micro) var(--ease-out);
+  transition:
+    background-color 160ms var(--ease-out),
+    border-color 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out),
+    opacity 160ms var(--ease-out);
 }
 
 /* ── Badge / hint snap-in (overshoot-free) ─────────────────────── */
 
 .pop-in {
-  animation: motion-scale-in 180ms var(--ease-out) both;
+  animation: motion-scale-in 160ms var(--ease-out) both;
 }
 
 /* ── Drag ghost (portal) ───────────────────────────────────────────
-   Owns its own transform so it never fights the scroll-driven card
-   animation. The source card stays in place as a dimmed placeholder. */
+   Locks 1:1 to pointer (no left/top easing = zero drag lag); only plays
+   a crisp 140ms pickup pop on mount. */
 
 .drag-ghost {
   transform: scale(0.98) rotate(-0.5deg);
   transform-origin: 12px 12px;
-  will-change: left, top;
+  animation: motion-ghost-pickup 140ms var(--ease-out) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .drag-ghost {
     transform: none;
+    animation: none;
   }
 }
 
@@ -688,23 +950,7 @@ h6,
   }
 }
 
-/* ── Dialog regions staggered reveal ────────────────────────────── */
-
-[data-slot="dialog-content"] > * {
-  animation: motion-slide-up var(--motion-fast) var(--ease-out) both;
-}
-
-[data-slot="dialog-content"] [data-slot="dialog-title"] {
-  animation-delay: 0ms;
-}
-
-[data-slot="dialog-content"] > div:not([data-slot="dialog-title"]) {
-  animation-delay: 80ms;
-}
-
-[data-slot="dialog-footer"] {
-  animation-delay: 160ms;
-}
+/* ── Dialog content arrives as a single crisp unit (no double-stagger) ── */
 
 /* ── Preset library carousel (horizontal scroll with snap) ───────────── */
 
@@ -747,4 +993,56 @@ h6,
     scroll-behavior: auto !important;
     transition: none !important;
   }
+}
+
+/* ── Vertical scrollport edge dissolve ─────────────────────────────────
+   Softens overflowed top/bottom edges of vertical scroll containers so cards
+   and controls dissolve cleanly instead of getting clipped with a hard cut
+   when the window resizes or content exceeds the viewport. */
+
+.scroll-fade-y[data-fade="bottom"] {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0,
+    #000 calc(100% - 28px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0,
+    #000 calc(100% - 28px),
+    transparent 100%
+  );
+}
+
+.scroll-fade-y[data-fade="top"] {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 28px,
+    #000 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 28px,
+    #000 100%
+  );
+}
+
+.scroll-fade-y[data-fade="both"] {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent 100%
+  );
 }

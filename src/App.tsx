@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback, useRef, useReducer } from "react";
 import { flushSync } from "react-dom";
 import "./App.css";
-import "@fontsource/geist/400.css";
-import "@fontsource/geist/600.css";
-import "@fontsource/geist/700.css";
-import "@fontsource/jetbrains-mono/500.css";
-import "@fontsource/jetbrains-mono/700.css";
+import "@fontsource/instrument-sans/400.css";
+import "@fontsource/instrument-sans/500.css";
+import "@fontsource/instrument-sans/600.css";
+import "@fontsource/instrument-sans/700.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
+import "@fontsource/ibm-plex-mono/600.css";
 import {
   listMonitors,
   listPresets,
@@ -43,7 +45,8 @@ import UpdateDialog from "./components/updater/UpdateDialog";
 import { DragAndDropProvider } from "./components/DragAndDropContext";
 import DragGhost from "./components/DragGhost";
 import UndoToast from "./components/UndoToast";
-import { Clock, FileDown } from "lucide-react";
+import { HardwareToggle } from "@/components/ui/hardware-toggle";
+import { Check, Clock, FileDown, RefreshCw } from "lucide-react";
 import { cn } from "cn";
 
 // ── Update suppression ─────────────────────────────────────────────────────
@@ -92,17 +95,13 @@ function AutostartToggle() {
     }
   };
   return (
-    <label className="inline-flex cursor-pointer items-center gap-1.5">
-      <input
-        type="checkbox"
-        checked={on ?? false}
-        onChange={toggle}
-        className="size-[14px] rounded-[4px] accent-[var(--color-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      />
-      <span className="font-body text-[11px] uppercase tracking-[0.4px] text-muted-foreground whitespace-nowrap">
-        Autostart
-      </span>
-    </label>
+    <HardwareToggle
+      checked={on ?? false}
+      onChange={() => void toggle()}
+      label="Autostart"
+      ariaLabel="Launch ChromaDeck at Windows sign-in"
+      title="Launch ChromaDeck at Windows sign-in"
+    />
   );
 }
 
@@ -122,18 +121,14 @@ function AutoApplyToggle({ on, onChange }: { on: boolean; onChange: (next: boole
     }
   };
   return (
-    <label className="inline-flex cursor-pointer items-center gap-1.5">
-      <input
-        type="checkbox"
-        checked={on}
-        onChange={toggle}
-        aria-label="Auto-apply mapped programs"
-        className="size-[14px] rounded-[4px] accent-[var(--color-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      />
-      <span className="font-body text-[11px] uppercase tracking-[0.4px] text-muted-foreground whitespace-nowrap">
-        Auto-apply
-      </span>
-    </label>
+    <HardwareToggle
+      checked={on}
+      onChange={() => void toggle()}
+      disabled={busy}
+      label="Auto-apply"
+      ariaLabel="Auto-apply mapped programs"
+      title="Automatically apply presets when mapped programs take focus"
+    />
   );
 }
 
@@ -168,6 +163,16 @@ function App() {
   const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
   const [schedules, setSchedules] = useState<ScheduleRule[]>([]);
   const [exportingDiagnostics, setExportingDiagnostics] = useState(false);
+  const [diagnosticsDone, setDiagnosticsDone] = useState(false);
+  const [reapplying, setReapplying] = useState(false);
+  const [reapplyDone, setReapplyDone] = useState(false);
+  const confirmTimersRef = useRef<number[]>([]);
+
+  const flashConfirm = useCallback((setter: (v: boolean) => void, ms = 1400) => {
+    setter(true);
+    const id = window.setTimeout(() => setter(false), ms);
+    confirmTimersRef.current.push(id);
+  }, []);
 
   /** Transient footer note for auto-apply outcomes. */
   const showAutoMsg = (message: string) => {
@@ -215,6 +220,9 @@ function App() {
       }
       if (updateTimerRef.current !== null) {
         window.clearTimeout(updateTimerRef.current);
+      }
+      for (const id of confirmTimersRef.current) {
+        window.clearTimeout(id);
       }
     },
     [],
@@ -571,6 +579,7 @@ function App() {
         : defaultName;
       if (!destPath) return;
       const summary = await exportDiagnostics(destPath);
+      flashConfirm(setDiagnosticsDone);
       showReapplyMsg(
         `Diagnostics exported (${summary.monitors_count} monitor${summary.monitors_count === 1 ? "" : "s"})`,
       );
@@ -607,26 +616,115 @@ function App() {
       onRefresh={() => void fetchData(true)}
     >
     <main className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
-      {/* ── Header: flat strip ─────────────────────────────────────────── */}
+      {/* ── Top Instrument Bar (64px): brand left, engine controls right ── */}
       <header
-        className="shell-enter flex h-12 shrink-0 items-center justify-between border-b border-border bg-background px-6"
+        data-slot="instrument-bar"
+        className="shell-enter flex h-[64px] shrink-0 items-center justify-between gap-5 border-b border-border bg-background px-7 min-[1440px]:px-9"
         style={{ ["--shell-delay" as string]: "0ms" }}
       >
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3.5">
           <LogoMark />
-          <h1 className="enter-reveal truncate text-[15px] font-semibold tracking-[-0.02em] text-foreground">
+          <h1 className="enter-reveal shrink-0 font-display text-[18px] font-semibold tracking-[-0.02em] text-foreground">
             <span className="enter-reveal-child">ChromaDeck</span>
           </h1>
-          <span className="h-4 w-px shrink-0 bg-border" aria-hidden="true" />
-          <span className="mono shrink-0 text-[10px] text-muted-foreground">
+          <span className="mono hidden shrink-0 rounded-[5px] border border-border bg-surface px-2 py-1 text-[11.5px] leading-none text-subtle-fg min-[980px]:inline-block">
             v{appVersion}
           </span>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-3">
+          <AutoApplyToggle on={autoEnabled} onChange={setAutoEnabled} />
+          <AutostartToggle />
+          <span className="h-5 w-px shrink-0 bg-border-hover" aria-hidden="true" />
+          <button
+            type="button"
+            data-slot="button"
+            onClick={() => setScheduleDialogOpen(true)}
+            title="Configure time-of-day display schedules"
+            aria-label="Open display schedules"
+            className="btn-3d inline-flex h-[36px] shrink-0 items-center justify-center gap-2 rounded-[8px] border border-border-hover bg-surface px-3.5 font-display text-[13px] font-medium text-foreground whitespace-nowrap hover:border-white/22 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+          >
+            <Clock className="icon-tick-tilt size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.7} aria-hidden="true" />
+            <span className="btn-label">Schedules</span>
+            {schedules.filter((s) => s.enabled).length > 0 && (
+              <span className="rounded-full bg-primary-subtle px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-none text-primary">
+                {schedules.filter((s) => s.enabled).length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            data-slot="button"
+            disabled={reapplying}
+            onClick={async () => {
+              if (reapplying) return;
+              setReapplying(true);
+              try {
+                const events: EnforceEvent[] = await reapplyNow();
+                setLastReapply({
+                  errors: events.filter((e) => e.error).length,
+                  total: events.length,
+                });
+                setHealthTick((tick) => tick + 1);
+                const applied = events.filter((e) => e.applied).length;
+                const firstErr = events.find((e) => e.error)?.error;
+                if (!firstErr) flashConfirm(setReapplyDone);
+                showReapplyMsg(
+                  firstErr
+                    ? `Reapply: ${firstErr}`
+                    : `Reapplied ${applied}/${events.length} monitors · 0 errors`,
+                );
+              } catch (err) {
+                showReapplyMsg(`Reapply failed: ${String(err)}`);
+              } finally {
+                setReapplying(false);
+              }
+              fetchData();
+            }}
+            className="btn-3d inline-flex h-[36px] shrink-0 items-center justify-center gap-2 rounded-[8px] border border-border-hover bg-surface-raised px-3.5 font-display text-[13px] font-semibold text-foreground whitespace-nowrap hover:border-white/22 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-70"
+            title="Re-run enforcement now"
+          >
+            {reapplyDone ? (
+              <Check className="icon-morph-in size-3.5 shrink-0 text-primary" strokeWidth={2.2} aria-hidden="true" />
+            ) : (
+              <RefreshCw
+                className={cn("icon-nudge-spin size-3.5 shrink-0 text-primary", reapplying && "animate-spin")}
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+            )}
+            <span className="btn-label">
+              {reapplying ? "Reapplying…" : reapplyDone ? "Reapplied" : "Reapply"}
+            </span>
+          </button>
+          <button
+            type="button"
+            data-slot="button"
+            onClick={() => void handleExportDiagnostics()}
+            disabled={exportingDiagnostics}
+            title="Export redacted hardware and log diagnostics report"
+            aria-label="Export diagnostics report"
+            className="btn-3d inline-flex h-[36px] shrink-0 items-center justify-center gap-2 rounded-[8px] border border-border bg-surface px-3.5 font-mono text-[12px] text-muted-foreground whitespace-nowrap hover:border-white/22 hover:bg-surface-hover hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
+          >
+            {diagnosticsDone ? (
+              <Check className="icon-morph-in size-3.5 shrink-0 text-primary" strokeWidth={2.2} aria-hidden="true" />
+            ) : (
+              <FileDown className="icon-nudge-down size-3.5 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+            )}
+            <span className="hidden btn-label min-[1160px]:inline">
+              {exportingDiagnostics ? "Exporting…" : diagnosticsDone ? "Exported" : "Diagnostics"}
+            </span>
+          </button>
+          <UpdateCheckButton
+            checking={updateState.status === "checking"}
+            onCheck={handleCheckUpdate}
+          />
         </div>
       </header>
 
       {/* ── Error banner ────────────────────────────────────────────────── */}
       {error && (
-        <div className="error-banner-enter mx-6 mt-4 flex items-center gap-2.5 rounded-[8px] border border-border bg-surface px-3 py-2">
+        <div className="error-banner-enter mx-4 mt-3 flex items-center gap-2.5 rounded-[8px] border border-destructive-border bg-surface px-3 py-2">
           <svg className="size-4 shrink-0 text-destructive-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
           </svg>
@@ -639,20 +737,9 @@ function App() {
         </div>
       )}
 
-      {/* ── Content: two stacked panels, monitors capped & scrollable, presets absorb extra ─── */}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 p-6">
-        <div
-          className={cn(
-            "flex min-h-0 flex-[0_0_auto] shrink-0 flex-col overflow-hidden",
-            (loading || monitors.length > 0) && "min-h-[176px]",
-          )}
-          style={{
-            maxHeight:
-              loading || monitors.length > 0
-                ? "min(500px, max(176px, calc(100vh - 404px)))"
-                : undefined,
-          }}
-        >
+      {/* ── Asymmetric Mastering Patchbay: Fluid Left Calibration Bay + Right Preset Deck ─── */}
+      <div className="flex min-h-0 flex-1 overflow-hidden max-[780px]:flex-col">
+        <div className="flex min-h-0 w-[clamp(324px,26vw,396px)] shrink-0 flex-col border-r border-border bg-surface max-[780px]:max-h-[44%] max-[780px]:w-full max-[780px]:border-r-0 max-[780px]:border-b">
           <MonitorSidebar
             monitors={monitors}
             presets={presets}
@@ -665,7 +752,7 @@ function App() {
             onPinChange={fetchData}
           />
         </div>
-        <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1 bg-background">
           <MonitorList
             monitors={monitors}
             presets={presets}
@@ -677,6 +764,7 @@ function App() {
             onPinChange={fetchData}
             appliedMap={appliedMap}
             autoMap={autoMap}
+            schedules={schedules}
             onPresetDuplicated={handlePresetDuplicated}
             onPresetDeleted={(id) => handleBatchDeleted([id])}
             lastAddedId={lastAddedId}
@@ -686,12 +774,13 @@ function App() {
         </div>
       </div>
 
-      {/* ── Footer / status bar: flat strip ──────────────────────────── */}
+      {/* ── Bottom 44px Telemetry Strip: serene status & transient readouts ── */}
       <footer
-        className="shell-enter flex h-14 shrink-0 items-center justify-between gap-3 border-t border-border bg-background pl-6 pr-4"
+        data-slot="telemetry-strip"
+        className="shell-enter flex h-[44px] shrink-0 items-center justify-between gap-4 border-t border-border bg-background px-7 min-[1440px]:px-9"
         style={{ ["--shell-delay" as string]: "180ms" }}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
           {(() => {
             const errors = lastReapply?.errors ?? 0;
             const healthKey: "loading" | "ok" | "error" | "empty" = loading
@@ -705,125 +794,74 @@ function App() {
               healthKey === "error"
                 ? {
                     label: `Last reapply reported ${errors} error${errors === 1 ? "" : "s"}`,
-                    tone: "bg-destructive animate-pulse motion-reduce:animate-none",
+                    short: "ENFORCEMENT ERROR",
+                    dotTone: "bg-destructive animate-pulse motion-reduce:animate-none",
+                    textTone: "text-destructive-text",
                   }
                 : healthKey === "ok"
-                  ? { label: "Enforcement OK", tone: "bg-primary" }
+                  ? {
+                      label: "Enforcement OK",
+                      short: "ENFORCEMENT OK",
+                      dotTone: "bg-primary",
+                      textTone: "text-primary",
+                    }
                   : healthKey === "loading"
-                    ? { label: "Loading monitor status", tone: "bg-subtle-fg" }
-                    : { label: "No monitors connected", tone: "bg-subtle-fg" };
-            return (
-              <span
-                // Remount on every health change (and every Reapply) so the
-                // .health-pulse ring animation replays once.
-                key={`${healthKey}-${healthTick}`}
-                role="img"
-                aria-label={health.label}
-                title={health.label}
-                className={`health-pulse relative inline-block size-1.5 shrink-0 rounded-full ${health.tone}`}
-              />
-            );
-          })()}
-          {(() => {
-            const t = loading
+                    ? {
+                        label: "Loading monitor status",
+                        short: "INITIALIZING",
+                        dotTone: "bg-subtle-fg",
+                        textTone: "text-subtle-fg",
+                      }
+                    : {
+                        label: "No monitors connected",
+                        short: "NO DISPLAYS",
+                        dotTone: "bg-subtle-fg",
+                        textTone: "text-subtle-fg",
+                      };
+            const connectedCount = monitors.filter((m) => m.connected).length;
+            const summaryText = loading
               ? "LOADING…"
-              : `${presets.length} PRESET${presets.length !== 1 ? "S" : ""} · ${monitors.filter((m) => m.connected).length} MONITOR${monitors.filter((m) => m.connected).length !== 1 ? "S" : ""} CONNECTED · ${Object.keys(pins).length} PINNED`;
+              : `${presets.length} PRESET${presets.length !== 1 ? "S" : ""} · ${connectedCount} OF ${monitors.length} MONITOR${monitors.length !== 1 ? "S" : ""} CONNECTED · ${Object.keys(pins).length} PINNED`;
             return (
-              <span
-                key={t}
-                title={t}
-                className="value-swap font-body min-w-0 truncate text-[11px] uppercase tracking-[0.4px] tabular-nums text-muted-foreground"
-              >
-                {t}
-              </span>
+              <>
+                <span
+                  key={`${healthKey}-${healthTick}`}
+                  role="img"
+                  aria-label={health.label}
+                  title={health.label}
+                  className={cn(
+                    "health-pulse relative inline-block size-[7px] shrink-0 rounded-full",
+                    health.dotTone,
+                  )}
+                />
+                <span className={cn("font-mono text-[11.5px] font-medium tracking-[0.04em] whitespace-nowrap", health.textTone)}>
+                  {health.short}
+                </span>
+                <span className="font-mono text-[11.5px] text-subtle-fg" aria-hidden="true">
+                  ·
+                </span>
+                <span
+                  key={summaryText}
+                  title={summaryText}
+                  className="value-swap min-w-0 truncate font-mono text-[11.5px] tracking-[0.03em] tabular-nums text-muted-foreground"
+                >
+                  {summaryText}
+                </span>
+              </>
             );
           })()}
-          {reapplyMsg && (
-            <>
-              <span className="h-4 w-px shrink-0 bg-border" aria-hidden="true" />
-              <span title={reapplyMsg} className="transient-enter font-body min-w-[72px] shrink truncate text-[11px] text-muted-foreground">
-                {reapplyMsg}
-              </span>
-            </>
-          )}
-          {autoMsg && (
-            <>
-              <span className="h-4 w-px shrink-0 bg-border" aria-hidden="true" />
-              <span title={autoMsg} className="transient-enter font-body min-w-[72px] shrink truncate text-[11px] text-muted-foreground">
-                {autoMsg}
-              </span>
-            </>
-          )}
-          {updateMsg && (
-            <>
-              <span className="h-4 w-px shrink-0 bg-border" aria-hidden="true" />
-              <span title={updateMsg} className="transient-enter font-body min-w-[72px] shrink truncate text-[11px] text-muted-foreground">
-                {updateMsg}
-              </span>
-            </>
-          )}
         </div>
-        <div className="flex shrink-0 items-center gap-2.5 min-[920px]:gap-3.5">
-          <span className="h-4 w-px bg-border" aria-hidden="true" />
-          <AutoApplyToggle on={autoEnabled} onChange={setAutoEnabled} />
-          <AutostartToggle />
-          <button
-            type="button"
-            data-slot="button"
-            onClick={() => setScheduleDialogOpen(true)}
-            title="Configure time-of-day display schedules"
-            aria-label="Open display schedules"
-            className="inline-flex items-center justify-center gap-1.5 rounded-[8px] border border-border bg-transparent px-2.5 py-1.5 font-body text-[11px] uppercase tracking-[0.4px] text-foreground transition-colors hover:border-border-hover hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-          >
-            <Clock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="btn-label">Schedules</span>
-            {schedules.filter((s) => s.enabled).length > 0 && (
-              <span className="rounded-full bg-primary-subtle px-1.5 py-0.2 font-mono text-[9px] text-primary">
-                {schedules.filter((s) => s.enabled).length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            data-slot="button"
-            onClick={() => void handleExportDiagnostics()}
-            disabled={exportingDiagnostics}
-            title="Export redacted hardware and log diagnostics report"
-            aria-label="Export diagnostics report"
-            className="inline-flex items-center justify-center gap-1.5 rounded-[8px] border border-border bg-transparent px-2 py-1.5 font-body text-[11px] uppercase tracking-[0.4px] text-muted-foreground transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
-          >
-            <FileDown className="size-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden btn-label min-[1080px]:inline">
-              {exportingDiagnostics ? "Exporting…" : "Diagnostics"}
+
+        <div className="flex min-w-0 shrink items-center justify-end gap-3">
+          {(autoMsg || reapplyMsg || updateMsg) && (
+            <span
+              aria-live="polite"
+              title={autoMsg || reapplyMsg || updateMsg || undefined}
+              className="transient-enter min-w-0 truncate font-mono text-[11.5px] text-subtle-fg"
+            >
+              {autoMsg || reapplyMsg || updateMsg}
             </span>
-          </button>
-          <button
-            data-slot="button"
-            onClick={async () => {
-              try {
-                const events: EnforceEvent[] = await reapplyNow();
-                setLastReapply({
-                  errors: events.filter((e) => e.error).length,
-                  total: events.length,
-                });
-                setHealthTick((tick) => tick + 1);
-                const applied = events.filter((e) => e.applied).length;
-                const firstErr = events.find((e) => e.error)?.error;
-                showReapplyMsg(firstErr ? `Reapply: ${firstErr}` : `Reapplied ${applied}/${events.length}`);
-              } catch (err) {
-                showReapplyMsg(`Reapply failed: ${String(err)}`);
-              }
-              fetchData();
-            }}
-            className="inline-flex items-center justify-center rounded-[8px] border border-border bg-transparent px-2.5 py-1.5 font-body text-[11px] uppercase tracking-[0.4px] text-foreground transition-colors hover:border-border-hover hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-            title="Re-run enforcement now"
-          >
-            <span className="btn-label">Reapply</span>
-          </button>
-          <UpdateCheckButton
-            checking={updateState.status === "checking"}
-            onCheck={handleCheckUpdate}
-          />
+          )}
         </div>
       </footer>
 

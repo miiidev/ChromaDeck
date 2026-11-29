@@ -3,26 +3,26 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-[8px] border bg-clip-padding font-display text-[13px] font-semibold leading-none whitespace-nowrap transition-[translate,background-color,border-color] outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-[8px] border bg-clip-padding font-display text-[13px] font-semibold leading-none whitespace-nowrap outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
     variants: {
       variant: {
         default:
-          "border-transparent bg-primary text-primary-foreground focus-visible:border-primary",
+          "btn-3d btn-3d-primary border-transparent bg-primary text-primary-foreground focus-visible:border-primary",
         outline:
-          "border-border bg-transparent text-foreground hover:border-border-hover aria-expanded:bg-surface-hover",
+          "btn-3d border-border-hover bg-surface text-foreground hover:border-white/22 hover:bg-surface-hover aria-expanded:bg-surface-hover",
         secondary:
-          "border-border bg-surface-hover text-foreground hover:bg-border-hover aria-expanded:bg-border-hover",
+          "btn-3d border-border bg-surface-hover text-foreground hover:border-white/22 hover:bg-white/12 aria-expanded:bg-border-hover",
         ghost:
-          "border-transparent bg-transparent text-foreground aria-expanded:bg-surface-hover",
+          "border-transparent bg-transparent text-foreground transition-[background-color,color,transform] duration-[150ms] ease-[var(--ease-out)] hover:-translate-y-[1px] hover:bg-surface-hover active:translate-y-[0.5px] aria-expanded:bg-surface-hover",
         destructive:
-          "border-transparent bg-destructive text-destructive-foreground focus-visible:border-destructive",
+          "btn-3d btn-3d-destructive border-transparent bg-destructive text-destructive-foreground focus-visible:border-destructive",
         link: "border-transparent text-foreground underline underline-offset-4 hover:underline",
       },
       size: {
         default: "h-11 gap-3 px-6",
         xs: "h-6 gap-1 px-3 text-xs",
-        sm: "h-8 gap-1.5 px-4 text-xs",
+        sm: "h-9 gap-2 px-4 text-[13px]",
         lg: "h-12 gap-3 px-8 text-sm",
         icon: "size-11",
         "icon-xs": "size-6",
@@ -60,7 +60,7 @@ function Button({
       {...props}
     >
       <span
-        className="btn-content inline-flex items-center gap-[inherit] relative z-10 transition-[scale] duration-[var(--motion-fast)] ease-[var(--ease-standard)] group-hover/button:scale-[1.04]"
+        className="btn-content relative z-10 inline-flex items-center gap-[inherit]"
       >
         {children}
       </span>

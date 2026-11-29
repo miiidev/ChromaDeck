@@ -15,5 +15,5 @@ test('Check for updates button returns to normal after check', async ({ page }) 
   await dialog.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await expect(checkButton).toBeEnabled();
-  await expect(checkButton).toContainText('Check for updates');
+  await expect(checkButton).toContainText('Updates');
 });
