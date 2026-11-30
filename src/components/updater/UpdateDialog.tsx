@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowDownToLine, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -26,7 +26,7 @@ interface Props {
   progress: number | null;
 }
 
-/** Auto-updater dialog — Figma `04 · UpdateDialog` (400px). */
+/** Auto-updater dialog aligned to the standard ChromaDeck modal scale. */
 export default function UpdateDialog({
   open,
   onClose,
@@ -44,11 +44,10 @@ export default function UpdateDialog({
 
   const busy = kind === "downloading" || kind === "installing";
   const version = update?.version ?? "";
+  const formattedVersion = version ? `v${version.replace(/^v/i, "")}` : null;
   const notes = update?.notes ?? null;
   const date = update?.date ?? null;
-  const metaLine = [version ? `v${version.replace(/^v/i, "")}` : null, date]
-    .filter(Boolean)
-    .join(" · ");
+  const metaLine = [formattedVersion, date].filter(Boolean).join(" · ");
 
   return (
     <Dialog
@@ -57,37 +56,55 @@ export default function UpdateDialog({
         if (!isOpen && !busy) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-[440px]" showCloseButton={!busy}>
-        <div
-          className={
-            kind === "error"
-              ? "inline-flex size-11 items-center justify-center rounded-[10px] border border-destructive-border bg-destructive-subtle text-destructive-text"
-              : "inline-flex size-11 items-center justify-center rounded-[10px] border border-primary-border bg-primary-subtle text-primary"
-          }
-        >
-          <Sparkles className="size-5" strokeWidth={1.6} />
+      <DialogContent
+        data-slot="update-dialog"
+        className="w-[min(92vw,520px)] max-w-[520px] sm:max-w-[520px]"
+        showCloseButton={!busy}
+      >
+        <div className="flex items-start gap-3.5 pr-10">
+          <div
+            className={
+              kind === "error"
+                ? "danger-icon-enter inline-flex size-10 shrink-0 items-center justify-center rounded-[8px] border border-destructive-border bg-destructive-subtle text-destructive-text"
+                : "inline-flex size-10 shrink-0 items-center justify-center rounded-[8px] border border-primary-border bg-primary-subtle text-primary"
+            }
+          >
+            {kind === "error" ? (
+              <AlertTriangle className="size-5" strokeWidth={1.7} />
+            ) : kind === "up-to-date" ? (
+              <Check className="size-5" strokeWidth={2} />
+            ) : (
+              <ArrowDownToLine className="size-5" strokeWidth={1.7} />
+            )}
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-1">
+            <DialogTitle className="font-display text-[22px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
+              {kind === "up-to-date"
+                ? "You\u2019re up to date"
+                : kind === "error"
+                  ? "Update failed"
+                  : "Update available"}
+            </DialogTitle>
+            {metaLine && (
+              <DialogDescription className="font-mono text-[12px] leading-snug text-muted-foreground">
+                {metaLine}
+              </DialogDescription>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <DialogTitle className="font-display text-[22px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
-            {kind === "up-to-date"
-              ? "You\u2019re up to date"
-              : kind === "error"
-                ? "Update failed"
-                : "Update available"}
-          </DialogTitle>
-          {metaLine && (
-            <DialogDescription className="font-mono text-[12px] text-subtle-fg">
-              {metaLine}
-            </DialogDescription>
+        <div className="flex flex-col gap-3.5">
+          {kind === "up-to-date" && (
+            <p className="font-body text-[13.5px] leading-[1.55] text-muted-foreground">
+              You&rsquo;re already running the latest version of ChromaDeck.
+            </p>
           )}
-        </div>
 
-        <div className="flex flex-col gap-3">
           {kind === "error" && (
             <p
               role="alert"
-              className="rounded-[8px] border border-destructive-border bg-background px-3.5 py-2.5 font-mono text-[12px] text-destructive-text"
+              className="error-shake break-words rounded-[8px] border border-destructive-border bg-destructive-subtle/60 px-3.5 py-3 font-mono text-[12px] leading-[1.55] text-destructive-text"
             >
               {error}
             </p>
@@ -96,29 +113,34 @@ export default function UpdateDialog({
           {kind === "installing" && (
             <p
               role="status"
-              className="rounded-[8px] border border-primary-border bg-primary-subtle px-3.5 py-2.5 font-mono text-[12px] text-primary"
+              className="rounded-[8px] border border-primary-border bg-primary-subtle px-3.5 py-3 font-body text-[13.5px] leading-[1.55] text-primary"
             >
-              Installing update… The app will close when the installer starts.
+              Installing update… ChromaDeck will close automatically when the installer starts.
             </p>
           )}
 
           {notes && kind !== "up-to-date" && (
-            <div className="mono whitespace-pre-line rounded-[8px] border border-border bg-background px-3.5 py-3 text-[12px] leading-[1.65] text-muted-foreground">
-              {notes}
+            <div className="flex flex-col gap-1.5">
+              <span className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-subtle-fg">
+                Release notes
+              </span>
+              <div className="max-h-[280px] overflow-y-auto whitespace-pre-line rounded-[8px] border border-border bg-background px-4 py-3 font-body text-[13.5px] leading-[1.6] text-foreground/90">
+                {notes}
+              </div>
             </div>
           )}
 
           {kind === "downloading" && (
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between font-mono text-[12px]">
-                <span className="text-muted-foreground">Downloading</span>
-                <span className="font-semibold text-primary">
+            <div className="flex flex-col gap-2 rounded-[8px] border border-border bg-background px-3.5 py-3">
+              <div className="flex items-center justify-between text-[13px]">
+                <span className="font-body font-medium text-foreground">Downloading update…</span>
+                <span className="font-mono text-[12.5px] font-semibold tabular-nums text-primary">
                   {progress != null ? `${progress}%` : "…"}
                 </span>
               </div>
-              <div className="h-[7px] w-full overflow-hidden rounded-full bg-background">
+              <div className="h-[8px] w-full overflow-hidden rounded-full bg-surface-hover">
                 <div
-                  className="h-full bg-primary transition-[width] duration-150"
+                  className="h-full rounded-full bg-primary transition-[width] duration-150"
                   style={{ width: progress != null ? `${progress}%` : "0%" }}
                 />
               </div>
@@ -135,11 +157,11 @@ export default function UpdateDialog({
               disabled
               className="cursor-not-allowed border-border-hover bg-surface opacity-60"
             >
-              Installing…
+              {kind === "downloading" ? "Downloading…" : "Installing…"}
             </Button>
           ) : kind === "up-to-date" ? (
             <Button size="sm" onClick={onClose}>
-              OK
+              Close
             </Button>
           ) : kind === "error" ? (
             <>

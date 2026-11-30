@@ -15,7 +15,8 @@ import type { Preset } from "./types";
  * dropped first).
  */
 export function normalizeProgramName(raw: string): string | null {
-  const trimmed = raw.trim();
+  // Postel's Law: strip surrounding quotes (e.g. Windows Explorer "Copy as path")
+  const trimmed = raw.trim().replace(/^["']+|["']+$/g, "").trim();
   if (!trimmed) return null;
   const base = trimmed.split(/[\\/]/).pop()?.trim() ?? "";
   if (!base || /\s/.test(base)) return null;

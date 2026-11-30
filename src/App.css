@@ -57,6 +57,7 @@ html {
   background-color: var(--color-background);
   color: var(--color-foreground);
   font-family: var(--font-body);
+  overflow: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -143,16 +144,16 @@ h6,
 
 :root {
   --motion-micro: 90ms;
-  --motion-fast: 150ms;
-  --motion-standard: 220ms;
-  --motion-slow: 320ms;
-  --motion-slower: 520ms;
-  --motion-shell: 280ms;
+  --motion-fast: 140ms;
+  --motion-standard: 200ms;
+  --motion-slow: 280ms;
+  --motion-slower: 480ms;
+  --motion-shell: 260ms;
   --ease-fluid: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-expo: cubic-bezier(0.19, 1, 0.22, 1);
   --ease-move: cubic-bezier(0.25, 1, 0.5, 1);
   --ease-press: cubic-bezier(0.25, 0.46, 0.45, 0.94);
-  --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 }
@@ -213,71 +214,61 @@ button,
 }
 
 @keyframes motion-check-pop {
-  from { opacity: 0; transform: scale(0.55); }
+  from { opacity: 0; transform: scale(0.72); }
   to   { opacity: 1; transform: scale(1); }
 }
 
 @keyframes motion-ghost-pickup {
-  from { opacity: 0; transform: scale(0.93) rotate(0deg); }
-  to   { opacity: 0.96; transform: scale(0.98) rotate(-0.5deg); }
+  from { opacity: 0; transform: scale(0.95); }
+  to   { opacity: 0.96; transform: scale(0.985); }
 }
 
-/* ── #1 Prism Wave: light ripple across 8-swatch optical spectrum ── */
+/* ── #1 Prism Wave: restrained optical ripple across 8-swatch spectrum ── */
 
 @keyframes prism-wave {
   0%   { transform: translateY(0) scaleY(1); filter: brightness(1); }
-  45%  { transform: translateY(-2px) scaleY(1.18); filter: brightness(1.32); }
+  45%  { transform: translateY(-1.5px) scaleY(1.14); filter: brightness(1.22); }
   100% { transform: translateY(0) scaleY(1); filter: brightness(1); }
 }
 
 .group\/card:hover [data-slot="preset-spectrum"] > span {
-  animation: prism-wave 360ms var(--ease-out) both;
-  animation-delay: calc(var(--swatch-i, 0) * 24ms);
+  animation: prism-wave 300ms var(--ease-out) both;
+  animation-delay: calc(var(--swatch-i, 0) * 20ms);
 }
 
-/* ── #2 In-place icon confirmation morph ────────────────────────── */
+/* ── #2 In-place icon confirmation morph ───────────────────────────── */
 
 @keyframes icon-morph-in {
-  from { opacity: 0; transform: scale(0.55); filter: blur(1px); }
+  from { opacity: 0; transform: scale(0.7); filter: blur(1px); }
   to   { opacity: 1; transform: scale(1); filter: blur(0); }
 }
 
 .icon-morph-in {
-  animation: icon-morph-in 180ms var(--ease-spring) both;
+  animation: icon-morph-in 170ms var(--ease-expo) both;
 }
 
-/* ── #3 Slider neutral-detent hardware notch pulse ──────────────── */
+/* ── #3 Slider neutral-detent hardware notch pulse ─────────────────── */
 
 @keyframes detent-notch-pulse {
-  0%   { transform: translate(-50%, -50%) scale(1); box-shadow: 0 0 0 0 rgba(94, 234, 212, 0.7); }
-  40%  { transform: translate(-50%, -50%) scaleX(1.5) scaleY(1.45); box-shadow: 0 0 10px 2px rgba(94, 234, 212, 0.55); }
+  0%   { transform: translate(-50%, -50%) scale(1); box-shadow: 0 0 0 0 rgba(94, 234, 212, 0.65); }
+  45%  { transform: translate(-50%, -50%) scaleX(1.45) scaleY(1.3); box-shadow: 0 0 8px 1px rgba(94, 234, 212, 0.45); }
   100% { transform: translate(-50%, -50%) scale(1); box-shadow: 0 0 0 0 rgba(94, 234, 212, 0); }
 }
 
 .detent-pulse {
-  animation: detent-notch-pulse 280ms var(--ease-spring) both;
+  animation: detent-notch-pulse 220ms var(--ease-out) both;
 }
 
-/* ── #4 Magnetic pointer-tracked specular glint on PresetCard ───── */
-
-[data-slot="card-glint"] {
-  background: radial-gradient(
-    240px circle at var(--glint-x, 50%) var(--glint-y, 50%),
-    color-mix(in srgb, var(--tag, var(--color-primary)) 12%, transparent),
-    transparent 70%
-  );
-  transition: opacity 220ms var(--ease-out);
-}
-
-/* ── #5 Semantic hover micro-triggers on action icons ───────────── */
+/* ── #4 Semantic anticipation & hover micro-triggers on action icons ── */
 
 .icon-spin-90,
 .icon-nudge-spin,
+.icon-wind-ccw,
 .icon-tick-tilt,
 .icon-nudge-down,
 .icon-nudge-up,
-.icon-sparkle {
-  transition: transform 180ms var(--ease-out);
+.icon-trash-lift {
+  transition: transform 160ms var(--ease-out);
 }
 
 button:not(:disabled):hover .icon-spin-90 {
@@ -286,6 +277,11 @@ button:not(:disabled):hover .icon-spin-90 {
 
 button:not(:disabled):hover .icon-nudge-spin {
   transform: rotate(45deg);
+}
+
+/* Anticipation wind-up: coils counter-clockwise on hover before spinning clockwise */
+button:not(:disabled):hover .icon-wind-ccw {
+  transform: rotate(-28deg);
 }
 
 button:not(:disabled):hover .icon-tick-tilt {
@@ -300,25 +296,91 @@ button:not(:disabled):hover .icon-nudge-up {
   transform: translateY(-1.5px);
 }
 
-button:not(:disabled):hover .icon-sparkle {
-  transform: scale(1.16) rotate(14deg);
+button:not(:disabled):hover .icon-trash-lift {
+  transform: translateY(-1px) rotate(-8deg);
+}
+
+/* ── #5 Hardware toggle thumb tactile press stretch ────────────────── */
+
+[data-slot="hardware-toggle"]:not([aria-disabled="true"]):active [data-slot="toggle-thumb"] {
+  scale: 1.2 0.88;
+  transition-duration: 50ms;
+}
+
+/* ── #6 Staging focus during drag-and-drop ─────────────────────────── */
+
+[data-dragging-active="true"] [data-slot="preset-deck"] [data-slot="card"]:not(.drag-placeholder) {
+  opacity: 0.72;
+}
+
+[data-dragging-active="true"][data-hovering-monitor="true"] [data-slot="monitor-screen"]:not([data-drop-active="true"]) {
+  opacity: 0.72;
+}
+
+[data-slot="monitor-screen"][data-drop-active="true"] {
+  transform: scale(1.01);
+}
+
+/* ── #7 Exaggerated feedback: validation shake + destructive badge pop ─ */
+
+@keyframes error-shake {
+  0%, 100% { transform: translateX(0); }
+  20%      { transform: translateX(-5px); }
+  45%      { transform: translateX(4px); }
+  70%      { transform: translateX(-2.5px); }
+  88%      { transform: translateX(1.5px); }
+}
+
+.error-shake {
+  animation: error-shake 260ms var(--ease-out) 1;
+}
+
+@keyframes danger-icon-enter {
+  from { opacity: 0; transform: scale(0.84); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+.danger-icon-enter {
+  animation: danger-icon-enter 200ms var(--ease-expo) both;
+}
+
+/* ── #8 Undo toast countdown bar (pauses on hover/focus) ────────────── */
+
+@keyframes undo-countdown {
+  from { transform: scaleX(1); }
+  to   { transform: scaleX(0); }
+}
+
+.undo-progress {
+  transform-origin: left center;
+  animation: undo-countdown var(--undo-ms, 5000ms) linear forwards;
+}
+
+[data-slot="undo-toast"]:hover .undo-progress,
+[data-slot="undo-toast"]:focus-within .undo-progress {
+  animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .group\/card:hover [data-slot="preset-spectrum"] > span,
   .icon-morph-in,
-  .detent-pulse {
+  .detent-pulse,
+  .error-shake,
+  .danger-icon-enter {
     animation: none !important;
   }
-  [data-slot="card-glint"] {
-    display: none;
+  [data-slot="monitor-screen"][data-drop-active="true"],
+  [data-slot="hardware-toggle"]:active [data-slot="toggle-thumb"] {
+    transform: none !important;
+    scale: 1 !important;
   }
   button:hover .icon-spin-90,
   button:hover .icon-nudge-spin,
+  button:hover .icon-wind-ccw,
   button:hover .icon-tick-tilt,
   button:hover .icon-nudge-down,
   button:hover .icon-nudge-up,
-  button:hover .icon-sparkle {
+  button:hover .icon-trash-lift {
     transform: none !important;
   }
 }
@@ -347,8 +409,8 @@ button:not(:disabled):hover .icon-sparkle {
 
 @keyframes motion-explode {
   0%   { opacity: 1; transform: scale(1) rotate(0deg); }
-  35%  { opacity: 1; transform: scale(1.12) rotate(1.5deg); }
-  100% { opacity: 0; transform: scale(0.6) rotate(-3deg); }
+  26%  { opacity: 1; transform: scale(1.08) rotate(1.6deg); }
+  100% { opacity: 0; transform: scale(0.62) rotate(-3deg); }
 }
 
 /* ── Marquee ───────────────────────────────────────────────────── */
@@ -451,84 +513,73 @@ button:not(:disabled):hover .icon-sparkle {
   animation: motion-fade-in reverse var(--motion-micro) var(--ease-out) forwards;
 }
 
-/* ── Unified lifted button hover feel ────────────────────────────
-   Clean flat rest state; hover lifts the button straight off the surface
-   with a soft floating shadow; press settles it flush. */
+/* ── Matte hardware keycap tactile button feel ─────────────────────────
+   Flat matte rest state with a subtle 1px top highlight; hover brightens
+   cleanly without floating drop-shadow halos; press compresses at 0ms. */
 
 .btn-3d {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   transition:
-    transform 160ms var(--ease-out),
-    box-shadow 160ms var(--ease-out),
-    background-color 150ms var(--ease-out),
-    border-color 150ms var(--ease-out),
-    color 150ms var(--ease-out),
-    filter 150ms var(--ease-out),
-    opacity 150ms var(--ease-out);
-  transform: translateY(0);
+    transform 140ms var(--ease-out),
+    box-shadow 140ms var(--ease-out),
+    background-color 140ms var(--ease-out),
+    border-color 140ms var(--ease-out),
+    color 140ms var(--ease-out),
+    filter 140ms var(--ease-out),
+    opacity 140ms var(--ease-out);
+  transform: translateY(0) scale(1);
 }
 
 .btn-3d:not(:disabled):hover {
-  transform: translateY(-2px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 8px 20px rgba(0, 0, 0, 0.45);
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
+/* Instant 0ms tactile squash-and-stretch press (Doherty Threshold + volume preservation) */
 .btn-3d:not(:disabled):active {
-  transform: translateY(0.5px);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-  transition-duration: 70ms;
+  transform: translateY(0.5px) scaleX(1.012) scaleY(0.978);
+  box-shadow: none;
+  transition-duration: 0ms;
 }
 
 .btn-3d-primary {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 2px 10px rgba(94, 234, 212, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
 .btn-3d-primary:not(:disabled):hover {
   filter: brightness(1.06);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.4),
-    0 10px 24px rgba(94, 234, 212, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36);
 }
 
 .btn-3d-primary:not(:disabled):active {
   filter: brightness(0.94);
-  box-shadow: 0 2px 8px rgba(94, 234, 212, 0.18);
+  box-shadow: none;
 }
 
 .btn-3d-destructive {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 2px 10px rgba(239, 68, 68, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 .btn-3d-destructive:not(:disabled):hover {
   filter: brightness(1.08);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 10px 24px rgba(239, 68, 68, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 
 .btn-3d-destructive:not(:disabled):active {
   filter: brightness(0.94);
-  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.18);
+  box-shadow: none;
 }
 
-/* Hovering a PresetCard lifts its Apply button cleanly into focus */
+/* Hovering a PresetCard illuminates its Apply button crisply without glow halos */
 .group\/card:hover .btn-3d-card-apply {
-  transform: translateY(-2px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 10px 22px rgba(94, 234, 212, 0.26);
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
 .group\/card:hover .btn-3d-card-apply:active {
-  transform: translateY(0.5px);
-  box-shadow: 0 2px 8px rgba(94, 234, 212, 0.18);
-  transition-duration: 70ms;
+  transform: translateY(0.5px) scaleX(1.012) scaleY(0.978);
+  box-shadow: none;
+  transition-duration: 0ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -581,11 +632,11 @@ button:not(:disabled):hover .icon-sparkle {
   animation-timing-function: var(--ease-exit);
 }
 
-/* ── Checkbox & Radio spring check pop ────────────────────────── */
+/* ── Checkbox & Radio crisp check pop ─────────────────────────── */
 
 [data-slot="checkbox-indicator"],
 [data-slot="radio-group-indicator"] {
-  animation: motion-check-pop 160ms var(--ease-spring) both;
+  animation: motion-check-pop 140ms var(--ease-expo) both;
 }
 
 /* ── View transition timing ──────────────────────────────────────
@@ -674,19 +725,20 @@ button:not(:disabled):hover .icon-sparkle {
 
 [data-slot="slider-thumb"] {
   transition:
-    transform 120ms var(--ease-spring),
-    border-color 150ms var(--ease-out),
-    box-shadow 150ms var(--ease-out);
+    transform 120ms var(--ease-out),
+    border-color 140ms var(--ease-out),
+    box-shadow 140ms var(--ease-out);
 }
 
 [data-slot="slider-thumb"]:hover {
   transform: scale(1.12);
-  box-shadow: 0 0 0 4px rgba(94, 234, 212, 0.14);
+  box-shadow: 0 0 0 4px rgba(94, 234, 212, 0.15);
 }
 
 [data-slot="slider-thumb"]:active {
-  transform: scale(1.2);
-  box-shadow: 0 0 0 6px rgba(94, 234, 212, 0.2);
+  transform: scaleX(1.24) scaleY(1.14);
+  box-shadow: 0 0 0 6px rgba(94, 234, 212, 0.22);
+  transition-duration: 0ms;
 }
 
 /* ── Save-state crossfade ──────────────────────────────────────── */
@@ -812,14 +864,18 @@ button:not(:disabled):hover .icon-sparkle {
    a crisp 140ms pickup pop on mount. */
 
 .drag-ghost {
-  transform: scale(0.98) rotate(-0.5deg);
-  transform-origin: 12px 12px;
-  animation: motion-ghost-pickup 140ms var(--ease-out) both;
+  transform-origin: 16px 16px;
+}
+
+.drag-ghost-inner {
+  animation: motion-ghost-pickup 140ms var(--ease-expo) both;
+  transition: transform 90ms var(--ease-out);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .drag-ghost {
-    transform: none;
+  .drag-ghost,
+  .drag-ghost-inner {
+    transform: none !important;
     animation: none;
   }
 }
@@ -827,13 +883,13 @@ button:not(:disabled):hover .icon-sparkle {
 /* ── Undo toast entrance ───────────────────────────────────────── */
 
 .undo-toast-enter {
-  animation: motion-slide-up var(--motion-fast) var(--ease-out) both;
+  animation: motion-slide-up var(--motion-standard) var(--ease-expo) both;
 }
 
 /* ── Single-card delete explosion ───────────────────────────────── */
 
 .card-explode {
-  animation: motion-explode 300ms cubic-bezier(0.5, 0, 0.75, 0) both;
+  animation: motion-explode 280ms var(--ease-exit) both;
 }
 
 /* ── Monitor row stagger entrance ──────────────────────────────── */
@@ -920,12 +976,13 @@ button:not(:disabled):hover .icon-sparkle {
 
 @keyframes drop-shake {
   0%, 100% { translate: 0 0; }
-  25%      { translate: -2px 0; }
-  75%      { translate: 2px 0; }
+  20%      { translate: -4px 0; }
+  48%      { translate: 4px 0; }
+  74%      { translate: -2px 0; }
 }
 
 .drop-shake {
-  animation: drop-shake 240ms var(--ease-spring) 1;
+  animation: drop-shake 260ms var(--ease-out) 1;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback, useRef, useReducer } from "react";
-import { flushSync } from "react-dom";
 import "./App.css";
 import "@fontsource/instrument-sans/400.css";
 import "@fontsource/instrument-sans/500.css";
@@ -34,6 +33,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { replayEntrance } from "./lib/motion";
+import { loadPresetUsage, recordPresetUsage, type PresetUsageMap } from "./lib/presetUsage";
 import logoMark from "./assets/chromadeck-icon.svg";
 import MonitorList from "./components/MonitorList";
 import MonitorSidebar from "./components/MonitorSidebar";
@@ -82,22 +82,31 @@ function isUpdateSuppressed(): boolean {
 
 function AutostartToggle() {
   const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     isEnabled().then(setOn).catch(() => setOn(false));
   }, []);
   const toggle = async () => {
+    if (busy) return;
+    const prev = on ?? false;
+    const next = !prev;
+    // Doherty Threshold: flip switch optimistically at 0ms, roll back on error
+    setOn(next);
+    setBusy(true);
     try {
-      if (on) await disable();
+      if (prev) await disable();
       else await enable();
-      setOn(!on);
     } catch {
-      // keep current state on failure
+      setOn(prev);
+    } finally {
+      setBusy(false);
     }
   };
   return (
     <HardwareToggle
       checked={on ?? false}
       onChange={() => void toggle()}
+      disabled={busy}
       label="Autostart"
       ariaLabel="Launch ChromaDeck at Windows sign-in"
       title="Launch ChromaDeck at Windows sign-in"
@@ -110,12 +119,15 @@ function AutoApplyToggle({ on, onChange }: { on: boolean; onChange: (next: boole
   const [busy, setBusy] = useState(false);
   const toggle = async () => {
     if (busy) return;
+    const prev = on;
+    const next = !prev;
+    // Doherty Threshold: immediate optimistic toggle, roll back on IPC failure
+    onChange(next);
     setBusy(true);
     try {
-      await setAutoApplyEnabled(!on);
-      onChange(!on);
+      await setAutoApplyEnabled(next);
     } catch {
-      // keep current state on failure
+      onChange(prev);
     } finally {
       setBusy(false);
     }
@@ -166,6 +178,7 @@ function App() {
   const [diagnosticsDone, setDiagnosticsDone] = useState(false);
   const [reapplying, setReapplying] = useState(false);
   const [reapplyDone, setReapplyDone] = useState(false);
+  const [presetUsage, setPresetUsage] = useState<PresetUsageMap>(() => loadPresetUsage());
   const [liveAnnouncement, setLiveAnnouncement] = useState("");
   const confirmTimersRef = useRef<number[]>([]);
 
@@ -240,22 +253,11 @@ function App() {
   // Optimistic batch-delete removal: drop the deleted cards locally so no
   // reload flash interrupts the explosion, then sync quietly in the
   // background (pins/applied/footer) without touching the loading flag.
-  // The removal runs inside a View Transition (Chromium/WebView2) so the
-  // surviving cards glide into the freed gaps instead of jumping.
+  // Surviving cards glide smoothly inside the clipped scroll container via
+  // MonitorList's in-container FLIP animation.
   const handleBatchDeleted = (ids: string[]) => {
     if (ids.length > 0) {
-      const remove = () =>
-        setPresets((prev) => prev.filter((p) => !ids.includes(p.id)));
-      const doc = document as Document & {
-        startViewTransition?: (cb: () => void) => void;
-      };
-      if (typeof doc.startViewTransition === "function") {
-        doc.startViewTransition(() => {
-          flushSync(remove);
-        });
-      } else {
-        remove();
-      }
+      setPresets((prev) => prev.filter((p) => !ids.includes(p.id)));
       setLastAddedId((cur) => (cur !== null && ids.includes(cur) ? null : cur));
     }
     void fetchData(true);
@@ -614,12 +616,13 @@ function App() {
       monitors={monitors}
       appliedMap={appliedMap}
       onApplied={(presetId, edids) => {
-        // Optimistic: reflect the drop immediately, then re-sync quietly.
+        // Optimistic: reflect the drop immediately, record frequency, then re-sync quietly.
         setAppliedMap((prev) => {
           const next = { ...prev };
           for (const edid of edids) next[edid] = presetId;
           return next;
         });
+        setPresetUsage(recordPresetUsage(presetId));
         const appliedPresetName = presets.find((p) => p.id === presetId)?.name ?? "Preset";
         announce(`Applied ${appliedPresetName} to ${edids.length} monitor${edids.length === 1 ? "" : "s"}`);
         void fetchData(true);
@@ -699,7 +702,7 @@ function App() {
               <Check className="icon-morph-in size-3.5 shrink-0 text-primary" strokeWidth={2.2} aria-hidden="true" />
             ) : (
               <RefreshCw
-                className={cn("icon-nudge-spin size-3.5 shrink-0 text-primary", reapplying && "animate-spin")}
+                className={cn("icon-wind-ccw size-3.5 shrink-0 text-primary", reapplying && "animate-spin")}
                 strokeWidth={1.8}
                 aria-hidden="true"
               />
@@ -776,6 +779,7 @@ function App() {
             appliedMap={appliedMap}
             autoMap={autoMap}
             schedules={schedules}
+            usageMap={presetUsage}
             onPresetDuplicated={handlePresetDuplicated}
             onPresetDeleted={(id) => handleBatchDeleted([id])}
             lastAddedId={lastAddedId}
@@ -891,6 +895,7 @@ function App() {
           onApplied={(info) => {
             if (info) {
               setAppliedMap((prev) => ({ ...prev, [info.edid]: info.presetId }));
+              setPresetUsage(recordPresetUsage(info.presetId));
               const presetName = presets.find((p) => p.id === info.presetId)?.name ?? "Preset";
               const mon = monitors.find((m) => m.edid_id === info.edid);
               const monName = mon?.alias || mon?.model || "monitor";

@@ -6,7 +6,6 @@ import { computePresetSpectrum } from "../lib/spectrum";
 import { Check, Copy, Download, Pencil, PinOff, Sun, Trash2 } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
-import { ArrowRightGlyph } from "@/components/ui/icons";
 import { PresetTag } from "@/components/ui/preset-tag";
 import DeletePresetDialog from "./DeletePresetDialog";
 import { useDragSource } from "./DragAndDropContext";
@@ -16,7 +15,7 @@ const DRAG_THRESHOLD_PX = 6;
 const CLICK_SUPPRESS_MS = 400;
 
 const iconStripButton =
-  "relative inline-flex size-[30px] shrink-0 items-center justify-center rounded-[7px] text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] after:absolute after:-inset-0.5 after:content-[''] hover:bg-surface-hover hover:text-foreground active:duration-[60ms] active:translate-y-[0.5px] focus-visible:bg-surface-hover focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "relative inline-flex size-[32px] shrink-0 items-center justify-center rounded-[7px] text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] after:absolute after:-inset-1 after:content-[''] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-95 focus-visible:bg-surface-hover focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 interface Props {
   preset: Preset;
@@ -69,7 +68,6 @@ export default function PresetCard({
   const [hovered, setHovered] = useState(false);
   const [copiedDone, setCopiedDone] = useState(false);
   const [exportedDone, setExportedDone] = useState(false);
-  const glintRef = useRef<HTMLSpanElement>(null);
   const confirmTimersRef = useRef<number[]>([]);
   const actionErrorTimer = useRef<number | null>(null);
 
@@ -77,14 +75,6 @@ export default function PresetCard({
     setter(true);
     const id = window.setTimeout(() => setter(false), 1250);
     confirmTimersRef.current.push(id);
-  };
-
-  const handleGlintMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const el = glintRef.current;
-    if (!el) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    el.style.setProperty("--glint-x", `${e.clientX - rect.left}px`);
-    el.style.setProperty("--glint-y", `${e.clientY - rect.top}px`);
   };
 
   const showActionError = (message: string) => {
@@ -347,6 +337,7 @@ export default function PresetCard({
 
   return (
     <div
+      data-preset-id={preset.id}
       className={cn(staggerEnter ? "enter-stagger" : "", className)}
       style={
         {
@@ -362,9 +353,8 @@ export default function PresetCard({
         data-slot="card"
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
-        onPointerMove={handleGlintMove}
         className={cn(
-          "card-ring group/card relative flex h-full w-full flex-col overflow-hidden rounded-[8px] border border-border-hover bg-surface outline-none transition-[background-color,border-color,translate] duration-[var(--motion-fast)] hover:bg-surface-raised",
+          "card-ring group/card relative flex h-full w-full flex-col overflow-hidden rounded-[8px] border border-border-hover bg-surface outline-none transition-[background-color,border-color,opacity] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-surface-raised",
           "focus-visible:ring-[3px] focus-visible:ring-ring",
           isDragSource
             ? "drag-placeholder cursor-grabbing border-dashed opacity-40"
@@ -394,14 +384,6 @@ export default function PresetCard({
         }}
         onKeyDown={handleKeyDown}
       >
-        {/* ── Magnetic pointer-tracked specular glint ─────────────────── */}
-        <span
-          ref={glintRef}
-          data-slot="card-glint"
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-10 opacity-0 group-hover/card:opacity-100"
-        />
-
         {/* ── Live 8-swatch optical spectrum bar (Prism Wave on hover) ── */}
         <div
           data-slot="preset-spectrum"
@@ -443,71 +425,68 @@ export default function PresetCard({
               )}
             </div>
 
-            {/* Metadata chips row */}
-            <div className="flex min-h-[24px] flex-wrap items-center gap-2">
-              {autoApplied && (
-                <span
-                  title="Auto-applied for a mapped program"
-                  className="mono inline-flex shrink-0 items-center rounded-[5px] border border-primary-border bg-primary-subtle px-2.5 py-1 text-[11px] font-medium leading-none text-primary"
-                >
-                  AUTO
-                </span>
-              )}
-              {isActive && (
-                <span
-                  title="Currently applied to a connected monitor"
-                  className="mono inline-flex shrink-0 items-center rounded-[5px] border border-primary-border bg-primary-subtle px-2.5 py-1 text-[11px] font-medium leading-none text-primary"
-                >
-                  IN USE
-                </span>
-              )}
-              {preset.icc_hash && (
-                <span className="mono inline-flex shrink-0 items-center rounded-[5px] border border-border bg-background px-2.5 py-1 text-[11px] font-medium leading-none text-muted-foreground">
-                  ICC
-                </span>
-              )}
-              {preset.shortcut && (
-                <span
-                  data-slot="shortcut-badge"
-                  title={`Global shortcut: ${preset.shortcut}`}
-                  className="mono inline-flex shrink-0 items-center rounded-[5px] border border-border bg-background px-2.5 py-1 text-[11px] font-medium leading-none text-muted-foreground"
-                >
-                  {preset.shortcut}
-                </span>
-              )}
-              {programs.length > 0 && (
-                <span
-                  title={`Auto-apply programs: ${programs.join(", ")}`}
-                  className="mono inline-flex max-w-[150px] shrink-0 items-center truncate rounded-[5px] border border-border bg-background px-2.5 py-1 text-[11px] font-medium leading-none text-muted-foreground"
-                >
-                  {programs[0]}
-                  {programs.length > 1 ? ` +${programs.length - 1}` : ""}
-                </span>
-              )}
-              {activeSchedule && (
-                <span
-                  title={`Scheduled ${activeSchedule.start_time}–${activeSchedule.end_time}`}
-                  className="mono inline-flex shrink-0 items-center rounded-[5px] border border-border bg-background px-2.5 py-1 text-[11px] font-medium leading-none text-muted-foreground"
-                >
-                  {activeSchedule.start_time}–{activeSchedule.end_time}
-                </span>
-              )}
-              {preset.hardware_brightness != null && (
-                <span
-                  data-slot="backlight-badge"
-                  title={`DDC/CI hardware backlight: ${preset.hardware_brightness}%`}
-                  className="mono inline-flex shrink-0 items-center gap-1 rounded-[5px] border border-warning-border bg-warning-subtle px-2.5 py-1 text-[11px] font-medium leading-none text-warning"
-                >
-                  <Sun className="size-3 shrink-0" strokeWidth={2} />
-                  BL {preset.hardware_brightness}%
-                </span>
-              )}
-              {!hasBadges && (
-                <span className="font-mono text-[11.5px] leading-snug text-subtle-fg">
-                  Manual · Drag or click to apply
-                </span>
-              )}
-            </div>
+            {/* Metadata chips row — only rendered when real state/metadata exists */}
+            {hasBadges && (
+              <div className="flex flex-wrap items-center gap-2">
+                {autoApplied && (
+                  <span
+                    title="Auto-applied for a mapped program"
+                    className="mono inline-flex shrink-0 items-center rounded-[5px] border border-primary-border bg-primary-subtle px-2.5 py-1 text-[11px] font-medium leading-none text-primary"
+                  >
+                    AUTO
+                  </span>
+                )}
+                {isActive && (
+                  <span
+                    title="Currently applied to a connected monitor"
+                    className="mono inline-flex shrink-0 items-center rounded-[5px] border border-primary-border bg-primary-subtle px-2.5 py-1 text-[11px] font-medium leading-none text-primary"
+                  >
+                    IN USE
+                  </span>
+                )}
+                {preset.icc_hash && (
+                  <span className="mono inline-flex shrink-0 items-center rounded-[5px] border border-border bg-background px-2.5 py-1 text-[11px] font-medium leading-none text-muted-foreground">
+                    ICC
+                  </span>
+                )}
+                {preset.shortcut && (
+                  <span
+                    data-slot="shortcut-badge"
+                    title={`Global shortcut: ${preset.shortcut}`}
+                    className="mono inline-flex shrink-0 items-center rounded-[5px] border border-border bg-background px-2.5 py-1 text-[11px] font-medium leading-none text-muted-foreground"
+                  >
+                    {preset.shortcut}
+                  </span>
+                )}
+                {programs.length > 0 && (
+                  <span
+                    title={`Auto-apply programs: ${programs.join(", ")}`}
+                    className="mono inline-flex max-w-[150px] shrink-0 items-center truncate rounded-[5px] border border-border bg-background px-2.5 py-1 text-[11px] font-medium leading-none text-muted-foreground"
+                  >
+                    {programs[0]}
+                    {programs.length > 1 ? ` +${programs.length - 1}` : ""}
+                  </span>
+                )}
+                {activeSchedule && (
+                  <span
+                    title={`Scheduled ${activeSchedule.start_time}–${activeSchedule.end_time}`}
+                    className="mono inline-flex shrink-0 items-center rounded-[5px] border border-border bg-background px-2.5 py-1 text-[11px] font-medium leading-none text-muted-foreground"
+                  >
+                    {activeSchedule.start_time}–{activeSchedule.end_time}
+                  </span>
+                )}
+                {preset.hardware_brightness != null && (
+                  <span
+                    data-slot="backlight-badge"
+                    title={`DDC/CI hardware backlight: ${preset.hardware_brightness}%`}
+                    className="mono inline-flex shrink-0 items-center gap-1 rounded-[5px] border border-warning-border bg-warning-subtle px-2.5 py-1 text-[11px] font-medium leading-none text-warning"
+                  >
+                    <Sun className="size-3 shrink-0" strokeWidth={2} />
+                    BL {preset.hardware_brightness}%
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Structured 5-cell tabular metric strip (or transient error) */}
@@ -566,7 +545,7 @@ export default function PresetCard({
             <button
               type="button"
               className={cn(
-                "btn-3d btn-3d-card-apply inline-flex items-center gap-2 rounded-[7px] border border-border-hover bg-surface-raised px-3.5 py-2 font-display text-[13px] font-semibold leading-none text-foreground",
+                "btn-3d btn-3d-card-apply inline-flex min-h-[34px] items-center gap-2 rounded-[7px] border border-border-hover bg-surface-raised px-3.5 py-2 font-display text-[13px] font-semibold leading-none text-foreground",
                 "group-hover/card:border-transparent group-hover/card:bg-primary group-hover/card:text-primary-foreground",
                 "focus-visible:border-transparent focus-visible:bg-primary focus-visible:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               )}
@@ -579,10 +558,9 @@ export default function PresetCard({
               aria-label={`Apply preset ${preset.name}`}
             >
               <span>Apply</span>
-              <ArrowRightGlyph className="size-3.5 transition-transform duration-[150ms] ease-[var(--ease-out)] group-hover/card:translate-x-[2px]" />
             </button>
 
-            <div className="flex shrink-0 items-center gap-1.5 opacity-75 transition-opacity focus-within:opacity-100 group-hover/card:opacity-100 group-focus-within/card:opacity-100">
+            <div className="flex shrink-0 items-center gap-1 opacity-60 transition-opacity duration-[160ms] ease-[var(--ease-out)] focus-within:opacity-100 group-hover/card:opacity-100 group-focus-within/card:opacity-100">
               {isPinned && (
                 <button
                   type="button"
@@ -670,7 +648,7 @@ export default function PresetCard({
                 title="Delete preset"
                 aria-label={`Delete preset ${preset.name}`}
               >
-                <Trash2 className="size-3.5 stroke-[1.7]" />
+                <Trash2 className="icon-trash-lift size-3.5 stroke-[1.7]" />
               </button>
             </div>
           </div>

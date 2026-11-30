@@ -26,6 +26,7 @@ export function HardwareToggle({
     <label
       data-slot="hardware-toggle"
       data-state={checked ? "checked" : "unchecked"}
+      aria-disabled={disabled || undefined}
       title={title}
       className={cn(
         "btn-3d group/toggle inline-flex h-[36px] cursor-pointer select-none items-center gap-2.5 rounded-[8px] border px-3.5 focus-within:ring-[3px] focus-within:ring-ring",
@@ -46,15 +47,16 @@ export function HardwareToggle({
       <span
         aria-hidden="true"
         className={cn(
-          "relative inline-flex h-[15px] w-[28px] shrink-0 items-center rounded-full border transition-[background-color,border-color] duration-[160ms] ease-[var(--ease-out)]",
+          "relative inline-flex h-[15px] w-[28px] shrink-0 items-center rounded-full border transition-[background-color,border-color] duration-[150ms] ease-[var(--ease-out)]",
           checked
             ? "border-primary bg-primary"
             : "border-border-hover bg-surface-hover",
         )}
       >
         <span
+          data-slot="toggle-thumb"
           className={cn(
-            "block size-[11px] rounded-full transition-[transform,background-color] duration-[180ms] ease-[var(--ease-out)]",
+            "block size-[11px] rounded-full transition-[transform,scale,background-color] duration-[160ms] ease-[var(--ease-out)]",
             checked
               ? "translate-x-[14px] bg-primary-foreground"
               : "translate-x-[1px] bg-muted-foreground",

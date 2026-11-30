@@ -13,7 +13,7 @@ import { applyPreset, resetMonitor } from "../lib/tauri";
 import { splitCategory } from "../lib/presetCard";
 
 /* ════════════════════════════════════════════════════════════════════════════
-   Drag-and-drop — pointer-based, portal ghost.
+   Drag-and-drop (pointer-based, portal ghost).
 
    Tauri (Windows) routes HTML5 drag events through its own file-drop handler,
    so this is driven entirely by PointerEvents + elementFromPoint hit-testing.
@@ -34,6 +34,8 @@ export interface DragGhostState {
   preset: Preset;
   x: number;
   y: number;
+  /** Horizontal pointer delta for velocity-coupled follow-through tilt. */
+  vx: number;
   width: number;
   height: number;
 }
@@ -49,6 +51,7 @@ export interface ApplyStatus {
 }
 
 export interface UndoState {
+  id: number;
   presetId: string;
   presetName: string;
   targetLabel: string;
@@ -66,6 +69,8 @@ export interface DragAndDropValue {
   undo: UndoState | null;
   undoNow: () => Promise<void>;
   dismissUndo: () => void;
+  pauseUndo: () => void;
+  resumeUndo: () => void;
 }
 
 export interface DragSourceValue {
@@ -104,9 +109,9 @@ const noopAsync = async () => {};
 /**
  * Three contexts, split so hot updates (pointer position) don't re-render
  * every preset card in the library:
- *  - DndContext       — drag identity, drop target, apply status, undo
- *  - DragSourceContext — stable beginDrag + the source preset id
- *  - DragGhostContext  — high-frequency ghost position
+ *  - DndContext: drag identity, drop target, apply status, undo
+ *  - DragSourceContext: stable beginDrag + the source preset id
+ *  - DragGhostContext: high-frequency ghost position
  */
 const DndContext = createContext<DragAndDropValue>({
   isDragging: false,
@@ -116,6 +121,8 @@ const DndContext = createContext<DragAndDropValue>({
   undo: null,
   undoNow: noopAsync,
   dismissUndo: noop,
+  pauseUndo: noop,
+  resumeUndo: noop,
 });
 
 const DragSourceContext = createContext<DragSourceValue>({
@@ -153,7 +160,7 @@ export function DragAndDropProvider({
   onRefresh,
 }: Props) {
   const [draggingPreset, setDraggingPreset] = useState<Preset | null>(null);
-  const [ghostPos, setGhostPos] = useState<{ x: number; y: number } | null>(null);
+  const [ghostPos, setGhostPos] = useState<{ x: number; y: number; vx: number } | null>(null);
   const [ghostSize, setGhostSize] = useState({ width: 280, height: 120 });
   const [target, setTarget] = useState<DropTarget | null>(null);
   const [applyStatus, setApplyStatus] = useState<Record<string, ApplyStatus>>({});
@@ -171,6 +178,9 @@ export function DragAndDropProvider({
 
   const statusTimers = useRef<Map<string, number>>(new Map());
   const undoTimer = useRef<number | null>(null);
+  const undoRemainingRef = useRef<number>(UNDO_TIMEOUT_MS);
+  const undoStartedAtRef = useRef<number>(0);
+  const undoSeqRef = useRef<number>(0);
 
   /* ── Hit-testing ─────────────────────────────────────────────────────── */
 
@@ -197,9 +207,9 @@ export function DragAndDropProvider({
       };
     }
 
-    // Monitors panel background (and gaps between cards) → apply to all.
+    // Monitors panel background (and gaps between cards) applies to all.
     // The preset library carries no drop attribute, so a release there
-    // resolves to null and cancels — no accidental applies.
+    // resolves to null and cancels with no accidental applies.
     if (el.closest("[data-drop-panel]")) {
       return {
         kind: "panel",
@@ -237,14 +247,38 @@ export function DragAndDropProvider({
       window.clearTimeout(undoTimer.current);
       undoTimer.current = null;
     }
+    undoRemainingRef.current = UNDO_TIMEOUT_MS;
     setUndo(null);
   }, []);
+
+  const startUndoTimer = useCallback((ms: number) => {
+    if (undoTimer.current !== null) window.clearTimeout(undoTimer.current);
+    undoRemainingRef.current = ms;
+    undoStartedAtRef.current = Date.now();
+    undoTimer.current = window.setTimeout(() => {
+      undoTimer.current = null;
+      setUndo(null);
+    }, ms);
+  }, []);
+
+  const pauseUndo = useCallback(() => {
+    if (undoTimer.current === null) return;
+    window.clearTimeout(undoTimer.current);
+    undoTimer.current = null;
+    const elapsed = Date.now() - undoStartedAtRef.current;
+    undoRemainingRef.current = Math.max(400, undoRemainingRef.current - elapsed);
+  }, []);
+
+  const resumeUndo = useCallback(() => {
+    if (undoTimer.current !== null || !undo) return;
+    startUndoTimer(undoRemainingRef.current);
+  }, [startUndoTimer, undo]);
 
   /* ── Apply ───────────────────────────────────────────────────────────── */
 
   const applyToEdids = useCallback(
     async (requested: string[], preset: Preset) => {
-      // Only connected monitors are valid targets — never apply to a stale EDID.
+      // Only connected monitors are valid targets; never apply to a stale EDID.
       const edids = requested.filter((edid) =>
         monitorsRef.current.some((m) => m.edid_id === edid && m.connected),
       );
@@ -312,7 +346,7 @@ export function DragAndDropProvider({
 
       onAppliedRef.current?.(preset.id, succeeded);
 
-      // Undo toast — only for the monitors that actually took the preset.
+      // Undo toast: only for the monitors that actually took the preset.
       const previousSucceeded: Record<string, string | undefined> = {};
       for (const edid of succeeded) previousSucceeded[edid] = previous[edid];
       const targetLabel =
@@ -320,6 +354,7 @@ export function DragAndDropProvider({
           ? monitorLabel(succeeded[0])
           : `${succeeded.length} monitors`;
       const nextUndo: UndoState = {
+        id: ++undoSeqRef.current,
         presetId: preset.id,
         presetName: preset.name,
         targetLabel,
@@ -328,14 +363,10 @@ export function DragAndDropProvider({
         previous: previousSucceeded,
       };
 
-      if (undoTimer.current !== null) window.clearTimeout(undoTimer.current);
       setUndo(nextUndo);
-      undoTimer.current = window.setTimeout(() => {
-        undoTimer.current = null;
-        setUndo(null);
-      }, UNDO_TIMEOUT_MS);
+      startUndoTimer(UNDO_TIMEOUT_MS);
     },
-    [monitorLabel, scheduleStatusClear],
+    [monitorLabel, scheduleStatusClear, startUndoTimer],
   );
 
   /* ── Undo ────────────────────────────────────────────────────────────── */
@@ -353,7 +384,7 @@ export function DragAndDropProvider({
           const result = await applyPreset(previousPreset, edid);
           if (result.error) await resetMonitor(edid);
         } else {
-          // Nothing was applied before — unapply to identity.
+          // Nothing was applied before: unapply to identity.
           await resetMonitor(edid);
         }
       } catch {
@@ -369,6 +400,44 @@ export function DragAndDropProvider({
     onRefreshRef.current?.();
   }, [dismissUndo, undo]);
 
+  // Jakob's Law: Ctrl+Z / Cmd+Z triggers undo while the undo toast is active.
+  useEffect(() => {
+    if (!undo) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      if (e.key.toLowerCase() !== "z") return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) {
+        return;
+      }
+      e.preventDefault();
+      void undoNow();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [undo, undoNow]);
+
+  // Staging the focus: reflect drag + hovered monitor state on <html> for CSS dimming.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    if (draggingPreset) {
+      root.setAttribute("data-dragging-active", "true");
+    } else {
+      root.removeAttribute("data-dragging-active");
+    }
+    if (draggingPreset && target?.kind === "monitor" && target.valid) {
+      root.setAttribute("data-hovering-monitor", "true");
+    } else {
+      root.removeAttribute("data-hovering-monitor");
+    }
+    return () => {
+      root.removeAttribute("data-dragging-active");
+      root.removeAttribute("data-hovering-monitor");
+    };
+  }, [draggingPreset, target]);
+
   /* ── Drag lifecycle ──────────────────────────────────────────────────── */
 
   const beginDrag = useCallback<DragSourceValue["beginDrag"]>(
@@ -378,7 +447,7 @@ export function DragAndDropProvider({
         width: Math.min(Math.max(rect.width, 200), 320),
         height: rect.height,
       });
-      setGhostPos({ x: pointer.x, y: pointer.y });
+      setGhostPos({ x: pointer.x, y: pointer.y, vx: 0 });
       const next = resolveTargetAt(pointer.x, pointer.y);
       setTarget((prev) => (sameTarget(prev, next) ? prev : next));
     },
@@ -390,6 +459,7 @@ export function DragAndDropProvider({
     const preset = draggingPreset;
 
     const last = { x: ghostPos?.x ?? 0, y: ghostPos?.y ?? 0 };
+    let smoothVx = 0;
     let raf = 0;
     let finished = false;
 
@@ -439,9 +509,11 @@ export function DragAndDropProvider({
         cancel();
         return;
       }
+      const dx = e.clientX - last.x;
+      smoothVx = smoothVx * 0.55 + dx * 0.45;
       last.x = e.clientX;
       last.y = e.clientY;
-      setGhostPos({ x: e.clientX, y: e.clientY });
+      setGhostPos({ x: e.clientX, y: e.clientY, vx: smoothVx });
       const next = resolveTargetAt(e.clientX, e.clientY);
       setTarget((prev) => (sameTarget(prev, next) ? prev : next));
     };
@@ -459,9 +531,14 @@ export function DragAndDropProvider({
     // Losing window focus (alt-tab, OS overlay) must not leave a stuck drag.
     const onBlur = () => cancel();
 
-    // Auto-scroll any registered scrollport when the pointer nears its edge.
+    // Auto-scroll any registered scrollport + settle follow-through velocity when pointer pauses.
     const tick = () => {
       if (!finished) {
+        if (Math.abs(smoothVx) > 0.25) {
+          smoothVx *= 0.82;
+          if (Math.abs(smoothVx) <= 0.25) smoothVx = 0;
+          setGhostPos((prev) => (prev ? { ...prev, vx: smoothVx } : prev));
+        }
         document.querySelectorAll<HTMLElement>("[data-drag-scroll]").forEach((node) => {
           const r = node.getBoundingClientRect();
           if (last.x < r.left || last.x > r.right || last.y < r.top || last.y > r.bottom) {
@@ -507,6 +584,7 @@ export function DragAndDropProvider({
       preset: draggingPreset,
       x: ghostPos.x,
       y: ghostPos.y,
+      vx: ghostPos.vx,
       width: ghostSize.width,
       height: ghostSize.height,
     };
@@ -521,6 +599,8 @@ export function DragAndDropProvider({
       undo,
       undoNow,
       dismissUndo,
+      pauseUndo,
+      resumeUndo,
     }),
     [
       draggingPreset,
@@ -529,6 +609,8 @@ export function DragAndDropProvider({
       undo,
       undoNow,
       dismissUndo,
+      pauseUndo,
+      resumeUndo,
     ],
   );
 

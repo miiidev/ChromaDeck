@@ -12,7 +12,7 @@ export default function DragGhost() {
   const ghost = useDragGhost();
   if (!ghost || typeof document === "undefined") return null;
 
-  const { preset, x, y, width } = ghost;
+  const { preset, x, y, vx, width } = ghost;
   const { title } = splitCategory(preset.name);
   const tag = /^#[0-9a-fA-F]{6}$/.test(preset.color_tag ?? "")
     ? (preset.color_tag as string)
@@ -31,16 +31,25 @@ export default function DragGhost() {
       ? Math.min(y + 14, Math.max(8, window.innerHeight - 116))
       : y + 14;
 
+  // Follow-through sway: subtle velocity-coupled tilt clamped to ±4.5deg.
+  const swayDeg = Math.max(-4.5, Math.min(4.5, vx * 0.22));
+
   return createPortal(
     <div
       aria-hidden="true"
       data-slot="drag-ghost"
-      className="drag-ghost pointer-events-none fixed z-[100] select-none opacity-95"
-      style={{ left: clampedLeft, top: clampedTop, width: cardWidth }}
+      className="drag-ghost pointer-events-none fixed top-0 left-0 z-[100] select-none opacity-95"
+      style={{
+        width: cardWidth,
+        transform: `translate3d(${clampedLeft}px, ${clampedTop}px, 0)`,
+      }}
     >
       <div
-        className="flex flex-col overflow-hidden rounded-[10px] border bg-surface-raised shadow-[0_16px_40px_rgba(0,0,0,0.6)]"
-        style={{ borderColor: `color-mix(in srgb, ${accent} 70%, transparent)` }}
+        className="drag-ghost-inner flex flex-col overflow-hidden rounded-[10px] border bg-surface-raised shadow-[0_18px_44px_rgba(0,0,0,0.62)]"
+        style={{
+          borderColor: `color-mix(in srgb, ${accent} 70%, transparent)`,
+          transform: `rotate(${swayDeg.toFixed(2)}deg)`,
+        }}
       >
         <div className="flex w-full gap-1 bg-background px-3 py-2">
           {spectrum.map((hex, i) => (

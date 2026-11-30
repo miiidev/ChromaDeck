@@ -13,6 +13,60 @@ export function isValidHhmm(value: string): boolean {
   return parseHhmm(value) !== null;
 }
 
+/**
+ * Postel's Law normalizer for human-entered times -> strict 24h "HH:MM".
+ * Accepts forgiving inputs such as "9:00", "9.30", "930", "2100", "9",
+ * "9pm", "9:30 pm", "12am", "12:15PM". Returns null when unparseable.
+ */
+export function normalizeHhmm(raw: string): string | null {
+  const cleaned = raw.trim().toLowerCase();
+  if (!cleaned) return null;
+
+  // Match optional am/pm suffix (e.g. "9pm", "9:30 pm", "12.15am")
+  const ampmMatch = /^(\d{1,2})(?:[:.](\d{1,2}))?\s*(am|pm)$/.exec(cleaned);
+  if (ampmMatch) {
+    let h = Number(ampmMatch[1]);
+    const m = ampmMatch[2] !== undefined ? Number(ampmMatch[2]) : 0;
+    const meridiem = ampmMatch[3];
+    if (h < 1 || h > 12 || m < 0 || m > 59) return null;
+    if (meridiem === "am") {
+      h = h === 12 ? 0 : h;
+    } else {
+      h = h === 12 ? 12 : h + 12;
+    }
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+
+  // Match "H:MM", "HH:MM", "H.MM", "HH.MM"
+  const sepMatch = /^(\d{1,2})[:.](\d{1,2})$/.exec(cleaned);
+  if (sepMatch) {
+    const h = Number(sepMatch[1]);
+    const m = Number(sepMatch[2]);
+    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+
+  // Match compact digits: "7" -> 07:00, "21" -> 21:00, "930" -> 09:30, "2130" -> 21:30
+  if (/^\d{1,4}$/.test(cleaned)) {
+    let h: number;
+    let m: number;
+    if (cleaned.length <= 2) {
+      h = Number(cleaned);
+      m = 0;
+    } else if (cleaned.length === 3) {
+      h = Number(cleaned.slice(0, 1));
+      m = Number(cleaned.slice(1));
+    } else {
+      h = Number(cleaned.slice(0, 2));
+      m = Number(cleaned.slice(2));
+    }
+    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+
+  return null;
+}
+
 /** True when a valid schedule wraps past midnight (e.g. 21:00 -> 07:00). */
 export function isOvernightWindow(startTime: string, endTime: string): boolean {
   const s = parseHhmm(startTime);

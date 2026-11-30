@@ -4,6 +4,7 @@ import { adjustmentLabel, summarizeApply } from "../lib/applyOutcomes";
 import { connectedEdidSignature } from "../lib/connectedSignature";
 import { applyPreset, getDisplayCapabilities, pinPreset, unpinMonitor } from "../lib/tauri";
 import { valueFor } from "../lib/edidKey";
+import { getRememberedTarget, rememberTarget } from "../lib/presetUsage";
 import { Button } from "@/components/ui/button";
 import { Checkbox, CheckboxIndicator } from "@/components/ui/checkbox";
 import {
@@ -15,7 +16,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { RadioGroup, RadioGroupIndicator, RadioGroupItem } from "@/components/ui/radio-group";
-import { ArrowRightGlyph } from "@/components/ui/icons";
 import { cn } from "cn";
 
 interface Props {
@@ -112,7 +112,8 @@ export default function ApplyDialog({
       setPinToggle(valueFor(pins, initialEdid) === preset.id);
       return;
     }
-    const remembered = lastTargetByPreset.get(preset.id);
+    const remembered =
+      lastTargetByPreset.get(preset.id) ?? getRememberedTarget(preset.id) ?? undefined;
     const rememberedOk = remembered
       ? monitors.some((m) => m.edid_id === remembered && m.connected)
       : false;
@@ -175,6 +176,7 @@ export default function ApplyDialog({
 
     if (succeeded === targets.length && targets.length > 0) {
       lastTargetByPreset.set(preset.id, targets[0].edid_id);
+      rememberTarget(preset.id, targets[0].edid_id);
       onApplied({ presetId: preset.id, edid: targets[0].edid_id });
       requestClose(true);
       return;
@@ -206,16 +208,23 @@ export default function ApplyDialog({
         if (!next) onClosed?.();
       }}
     >
-      <DialogContent className="sm:max-w-[560px]">
+      <DialogContent
+        className="sm:max-w-[560px]"
+        onKeyDown={(e) => {
+          // Jakob's Law: Enter immediately confirms apply when not focused on another control
+          if (e.key !== "Enter" || e.defaultPrevented || !canApply || applying) return;
+          const el = e.target as HTMLElement | null;
+          if (el?.closest('button, [role="checkbox"], a, input, textarea, select')) return;
+          e.preventDefault();
+          void handleApply();
+        }}
+      >
         <DialogHeader className="gap-1.5">
-          <span className="mono text-[11px] font-medium uppercase tracking-[0.08em] text-primary">
-            APPLY PRESET
-          </span>
           <DialogTitle
             className="truncate font-display text-[22px] font-semibold leading-tight tracking-[-0.02em] text-foreground"
-            title={preset.name}
+            title={`Apply ${preset.name}`}
           >
-            {preset.name}
+            Apply {preset.name}
           </DialogTitle>
           <DialogDescription className="font-body text-[13px] text-muted-foreground">
             {applyAll
@@ -253,7 +262,7 @@ export default function ApplyDialog({
               <label
                 key={m.edid_id}
                 className={cn(
-                  "flex cursor-pointer items-center gap-3.5 rounded-[10px] border px-4 py-4 select-none transition-colors",
+                  "flex cursor-pointer items-center gap-3.5 rounded-[8px] border px-4 py-3.5 select-none transition-colors",
                   !m.connected
                     ? "border-border bg-surface opacity-55"
                     : isSelected
@@ -282,7 +291,7 @@ export default function ApplyDialog({
                   className={cn(
                     "mono inline-flex shrink-0 items-center rounded-[5px] border px-2 py-[3px] text-[10.5px] font-medium leading-none uppercase",
                     status === "PINNED"
-                      ? "border-[#fb923c]/35 bg-[#fb923c]/14 text-[#fb923c]"
+                      ? "border-warning-border bg-warning-subtle text-warning"
                       : status === "READY"
                         ? "border-primary/35 bg-primary/14 text-primary"
                         : "border-subtle-fg/35 bg-subtle-fg/14 text-subtle-fg",
@@ -299,7 +308,7 @@ export default function ApplyDialog({
         {lastResult && summary ? (
           <div
             aria-live="polite"
-            className="feedback-enter flex flex-col gap-2.5 rounded-[9px] border border-destructive-border bg-background p-3.5"
+            className="feedback-enter error-shake flex flex-col gap-2.5 rounded-[9px] border border-destructive-border bg-background p-3.5"
           >
             <span className="mono text-[12px] font-semibold text-destructive-text">
               {selectedMonitor
@@ -343,7 +352,7 @@ export default function ApplyDialog({
             )}
           </div>
         ) : !applyAll && selectedBackend?.status === "ready" ? (
-          <div className="rounded-[9px] border border-border bg-background px-3.5 py-2.5 font-mono text-[11.5px] leading-snug">
+          <div className="rounded-[8px] border border-border bg-background px-3.5 py-2.5 font-mono text-[11.5px] leading-snug">
             {selectedBackend.unsupported.length > 0 ? (
               <span className="text-muted-foreground">
                 Not supported on {selectedBackend.label}: {selectedBackend.unsupported.join(", ")}.
@@ -420,17 +429,16 @@ export default function ApplyDialog({
             onClick={handleApply}
             disabled={!canApply || applying}
           >
-            <span>
-              {applying
-                ? "Applying…"
-                : lastResult
-                  ? "Retry apply"
-                  : applyAll
-                    ? "Apply to all"
-                    : "Apply preset"}
-            </span>
-            <ArrowRightGlyph className="size-[13px]" />
-          </Button>
+              <span>
+                {applying
+                  ? "Applying…"
+                  : lastResult
+                    ? "Retry apply"
+                    : applyAll
+                      ? "Apply to all"
+                      : "Apply preset"}
+              </span>
+            </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

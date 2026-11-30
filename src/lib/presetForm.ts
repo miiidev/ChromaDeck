@@ -81,6 +81,22 @@ export function clampSliderValue(raw: number, min: number, max: number, step: nu
 }
 
 /**
+ * Postel's Law parser for typed numeric pill values.
+ * Accepts trailing units ("85%", "120°", "1.2x"), European decimal commas
+ * ("1,25"), leading "+" signs, and surrounding spaces.
+ */
+export function parseNumericInput(raw: string): number | null {
+  const cleaned = raw
+    .trim()
+    .replace(/[°%x×]+$/gi, "")
+    .replace(/,/g, ".")
+    .trim();
+  if (!cleaned) return null;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
  * Apply live captured NVCP state into the form.
  * RGB gains reset to [1, 1, 1] because NVCP's floating-point ramp has no
  * separate per-channel gain representation.

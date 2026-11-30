@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { Sparkles } from "lucide-react";
+import { ArrowDownToLine } from "lucide-react";
 
 interface Props {
   checking: boolean;
@@ -31,7 +31,7 @@ export default function UpdateCheckButton({ checking, onCheck }: Props) {
         </>
       ) : (
         <>
-          <Sparkles className="icon-sparkle size-3.5 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+          <ArrowDownToLine className="icon-nudge-down size-3.5 shrink-0" strokeWidth={1.7} aria-hidden="true" />
           <span className="hidden btn-label min-[1020px]:inline">Updates</span>
         </>
       )}

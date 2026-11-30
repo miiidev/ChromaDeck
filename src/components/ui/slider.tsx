@@ -85,14 +85,14 @@ function Slider({
       min={min}
       max={max}
       className={cn(
-        "relative flex h-4 w-full touch-none items-center select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-44 data-[orientation=vertical]:w-4 data-[orientation=vertical]:flex-col",
+        "relative flex h-7 w-full cursor-pointer touch-none items-center select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-44 data-[orientation=vertical]:w-7 data-[orientation=vertical]:flex-col",
         className
       )}
       {...props}
     >
       <SliderPrimitive.Track
         data-slot="slider-track"
-        className="relative grow overflow-visible rounded-[2px] bg-surface-hover data-[orientation=horizontal]:my-[6px] data-[orientation=horizontal]:h-1 data-[orientation=horizontal]:w-full data-[orientation=vertical]:mx-[6px] data-[orientation=vertical]:h-full data-[orientation=vertical]:w-1"
+        className="relative grow overflow-visible rounded-[2px] bg-surface-hover data-[orientation=horizontal]:my-[12px] data-[orientation=horizontal]:h-1 data-[orientation=horizontal]:w-full data-[orientation=vertical]:mx-[12px] data-[orientation=vertical]:h-full data-[orientation=vertical]:w-1"
       >
         {/* Neutral detent notch — pulses cleanly when snapped/crossed */}
         {neutralPct !== null && (
@@ -138,7 +138,7 @@ function Slider({
           data-slot="slider-thumb"
           key={index}
           className={cn(
-            "block size-[14px] shrink-0 rounded-full border-2 bg-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
+            "relative block size-[16px] shrink-0 cursor-grab rounded-full border-2 bg-foreground outline-none after:absolute after:-inset-2 after:content-[''] active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
             TONE_THUMB_BORDER[tone]
           )}
         />

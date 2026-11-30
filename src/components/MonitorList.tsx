@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { flushSync } from "react-dom";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Monitor, Preset, ScheduleRule } from "../lib/types";
 import PresetCard from "./PresetCard";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -22,6 +21,13 @@ import {
   hasUncategorisedPresets,
   presetCategories,
 } from "../lib/presetSearch";
+import {
+  loadSortMode,
+  saveSortMode,
+  sortPresetsByMode,
+  type PresetSortMode,
+  type PresetUsageMap,
+} from "../lib/presetUsage";
 
 interface Props {
   monitors: Monitor[];
@@ -36,6 +42,7 @@ interface Props {
   appliedMap: Record<string, string>;
   autoMap: Record<string, string>;
   schedules?: ScheduleRule[];
+  usageMap?: PresetUsageMap;
   onPresetDuplicated?: (preset: Preset) => void;
   onPresetDeleted?: (id: string) => void;
   lastAddedId?: string | null;
@@ -92,6 +99,7 @@ export default function MonitorList({
   appliedMap,
   autoMap,
   schedules = [],
+  usageMap = {},
   onPresetDuplicated,
   onPresetDeleted,
   lastAddedId,
@@ -120,6 +128,7 @@ export default function MonitorList({
     confirmTimersRef.current.push(id);
   };
   const [categoryFilter, setCategoryFilter] = useState<string>(ALL_CATEGORIES);
+  const [sortMode, setSortMode] = useState<PresetSortMode>(() => loadSortMode());
   const [libraryView, setLibraryView] = useState<"grid" | "carousel">(() => {
     try {
       return localStorage.getItem("chromadeck:library-view") === "carousel"
@@ -129,6 +138,12 @@ export default function MonitorList({
       return "grid";
     }
   });
+
+  const handleSortChange = (next: PresetSortMode) => {
+    if (next === sortMode) return;
+    applyFilters(() => setSortMode(next));
+    saveSortMode(next);
+  };
 
   const setView = (next: "grid" | "carousel") => {
     if (next === libraryView) return;
@@ -197,32 +212,40 @@ export default function MonitorList({
   const onDragEnd = () => {
     draggingDeckRef.current = false;
   };
-  const transitionRef = useRef(false);
+  const flipRectsRef = useRef<Map<string, DOMRect> | null>(null);
 
-  const applyFilters = useCallback((next: () => void) => {
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (
-      reduced ||
-      typeof document.startViewTransition !== "function" ||
-      transitionRef.current
-    ) {
-      next();
+  const snapshotCardRects = useCallback(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      flipRectsRef.current = null;
       return;
     }
-    const release = () => {
-      transitionRef.current = false;
-    };
-    transitionRef.current = true;
-    try {
-      const transition = document.startViewTransition(() => {
-        flushSync(next);
-      });
-      transition.finished.then(release, release);
-    } catch {
-      release();
-      next();
+    const root = deckSectionRef.current;
+    if (!root) return;
+    const rects = new Map<string, DOMRect>();
+    for (const el of root.querySelectorAll<HTMLElement>("[data-preset-id]")) {
+      const id = el.dataset.presetId;
+      if (id) rects.set(id, el.getBoundingClientRect());
     }
+    flipRectsRef.current = rects;
   }, []);
+
+  // Clipped in-container FLIP: keeps gliding/entering cards strictly inside
+  // the scrollport & scroll-fade-y mask so they never bleed over the Tip bar.
+  const applyFilters = useCallback(
+    (next: () => void) => {
+      snapshotCardRects();
+      next();
+    },
+    [snapshotCardRects],
+  );
+
+  const handlePresetDeleted = useCallback(
+    (id: string) => {
+      snapshotCardRects();
+      onPresetDeleted?.(id);
+    },
+    [snapshotCardRects, onPresetDeleted],
+  );
 
   const connectedEdids = new Set(monitors.filter((m) => m.connected).map((m) => m.edid_id));
   const appliedPresetIds = new Set(
@@ -234,8 +257,62 @@ export default function MonitorList({
 
   const categories = presetCategories(libraryPresets);
   const showUncategorised = hasUncategorisedPresets(libraryPresets);
-  const filteredPresets = filterPresets(libraryPresets, query, categoryFilter);
+  const filteredPresets = sortPresetsByMode(
+    filterPresets(libraryPresets, query, categoryFilter),
+    sortMode,
+    usageMap,
+  );
+  const filteredKey = filteredPresets.map((p) => p.id).join("|");
   const isSearching = query.trim().length > 0 || categoryFilter !== ALL_CATEGORIES;
+  const hasUsageData = Object.keys(usageMap).length > 0;
+
+  useLayoutEffect(() => {
+    const prevRects = flipRectsRef.current;
+    if (!prevRects) return;
+    flipRectsRef.current = null;
+
+    const root = deckSectionRef.current;
+    if (!root) return;
+    const animations: Animation[] = [];
+    for (const el of root.querySelectorAll<HTMLElement>("[data-preset-id]")) {
+      const id = el.dataset.presetId;
+      if (!id || typeof el.animate !== "function") continue;
+      const prev = prevRects.get(id);
+      if (prev) {
+        const next = el.getBoundingClientRect();
+        const dx = prev.left - next.left;
+        const dy = prev.top - next.top;
+        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+          animations.push(
+            el.animate(
+              [
+                { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+                { transform: "translate3d(0, 0, 0)" },
+              ],
+              { duration: 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+            ),
+          );
+        }
+      } else {
+        animations.push(
+          el.animate(
+            [
+              { opacity: 0, transform: "translate3d(0, 6px, 0) scale(0.985)" },
+              { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
+            ],
+            { duration: 170, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+          ),
+        );
+      }
+    }
+    if (animations.length > 0) {
+      void Promise.allSettled(animations.map((a) => a.finished)).then(() => {
+        root.querySelector<HTMLElement>('[data-drag-scroll="true"]')?.dispatchEvent(
+          new Event("scroll"),
+        );
+      });
+    }
+  }, [filteredKey, libraryView]);
 
   useEffect(() => {
     if (categoryFilter === ALL_CATEGORIES || categoryFilter === NO_CATEGORY) return;
@@ -309,13 +386,22 @@ export default function MonitorList({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      const isFindShortcut = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f";
-      if (!isFindShortcut && e.key !== "/") return;
       if (document.querySelector('[role="dialog"]')) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
       const typing = target?.closest(
         'input, textarea, select, [contenteditable="true"], [contenteditable=""]',
       );
+
+      // Jakob's Law: Ctrl+N / Cmd+N creates a new preset
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "n") {
+        if (typing) return;
+        e.preventDefault();
+        onCreateNew();
+        return;
+      }
+
+      const isFindShortcut = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f";
+      if (!isFindShortcut && e.key !== "/") return;
       if (typing && !isFindShortcut) return;
       if (!searchRef.current) return;
       e.preventDefault();
@@ -323,7 +409,7 @@ export default function MonitorList({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [onCreateNew]);
 
   useEffect(() => {
     const deck = carouselRef.current;
@@ -367,9 +453,9 @@ export default function MonitorList({
         appliedMap={appliedMap}
         autoApplied={Object.values(autoMap).includes(preset.id)}
         staggerEnter={isStagger}
-        staggerMs={Math.min(i, 5) * 60}
+        staggerMs={Math.min(i, 5) * 35}
         onDuplicated={onPresetDuplicated}
-        onDeleted={onPresetDeleted}
+        onDeleted={handlePresetDeleted}
         onStatusMessage={onStatusMessage}
         highlightEnter={!isStagger && lastAddedId === preset.id}
         className="w-[312px] shrink-0 snap-start"
@@ -415,7 +501,18 @@ export default function MonitorList({
         className="preset-deck carousel-scroll my-auto flex shrink-0 flex-row gap-4 overflow-x-auto px-12 py-2 scroll-px-12 snap-x snap-mandatory"
         onScroll={updateScrollState}
         onWheel={(e) => {
-          if (draggingDeckRef.current) e.preventDefault();
+          if (draggingDeckRef.current) {
+            e.preventDefault();
+            return;
+          }
+          // Jakob's Law: vertical wheel scrolls the horizontal carousel naturally
+          if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+            const deck = carouselRef.current;
+            if (deck && deck.scrollWidth > deck.clientWidth) {
+              e.preventDefault();
+              deck.scrollLeft += e.deltaY;
+            }
+          }
         }}
         style={{ touchAction: "none" }}
       >
@@ -424,22 +521,22 @@ export default function MonitorList({
       <button
         type="button"
         data-carousel-arrow
-        className="absolute top-1/2 left-2 z-50 inline-flex -translate-y-1/2 shrink-0 items-center justify-center rounded-[8px] border border-border-hover bg-surface px-2 py-2 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-default disabled:opacity-40 enabled:hover:bg-surface-hover enabled:hover:text-foreground"
+        className="group/arrow absolute top-1/2 left-2 z-50 inline-flex size-10 -translate-y-1/2 shrink-0 items-center justify-center rounded-[8px] border border-border-hover bg-surface text-muted-foreground transition-[background-color,color,border-color,opacity,transform] duration-[140ms] ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 enabled:hover:border-white/22 enabled:hover:bg-surface-hover enabled:hover:text-foreground"
         onClick={() => scrollByCard(-1)}
         disabled={!canScrollLeft}
         aria-label="Scroll presets left"
       >
-        <ArrowLeftGlyph className="size-4" />
+        <ArrowLeftGlyph className="size-4 transition-transform duration-[140ms] ease-[var(--ease-out)] group-hover/arrow:-translate-x-[1.5px]" />
       </button>
       <button
         type="button"
         data-carousel-arrow
-        className="absolute top-1/2 right-2 z-50 inline-flex -translate-y-1/2 shrink-0 items-center justify-center rounded-[8px] border border-border-hover bg-surface px-2 py-2 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-default disabled:opacity-40 enabled:hover:bg-surface-hover enabled:hover:text-foreground"
+        className="group/arrow absolute top-1/2 right-2 z-50 inline-flex size-10 -translate-y-1/2 shrink-0 items-center justify-center rounded-[8px] border border-border-hover bg-surface text-muted-foreground transition-[background-color,color,border-color,opacity,transform] duration-[140ms] ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 enabled:hover:border-white/22 enabled:hover:bg-surface-hover enabled:hover:text-foreground"
         onClick={() => scrollByCard(1)}
         disabled={!canScrollRight}
         aria-label="Scroll presets right"
       >
-        <ArrowRightGlyph className="size-4" />
+        <ArrowRightGlyph className="size-4 transition-transform duration-[140ms] ease-[var(--ease-out)] group-hover/arrow:translate-x-[1.5px]" />
       </button>
     </div>
   );
@@ -462,9 +559,9 @@ export default function MonitorList({
             appliedMap={appliedMap}
             autoApplied={Object.values(autoMap).includes(preset.id)}
             staggerEnter={isStagger}
-            staggerMs={Math.min(i, 3) * 40}
+            staggerMs={Math.min(i, 4) * 35}
             onDuplicated={onPresetDuplicated}
-            onDeleted={onPresetDeleted}
+            onDeleted={handlePresetDeleted}
             onStatusMessage={onStatusMessage}
             highlightEnter={!isStagger && lastAddedId === preset.id}
             onDragStart={onDragStart}
@@ -596,50 +693,150 @@ export default function MonitorList({
     >
       <LibraryScrollRoot
         header={
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-            <span className="mono shrink-0 text-[12px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-              {isSearching
-                ? `PRESETS (${filteredPresets.length} OF ${libraryPresets.length})`
-                : `PRESETS (${libraryPresets.length})`}
-            </span>
+          <div className="flex shrink-0 flex-col gap-3 min-[1400px]:flex-row min-[1400px]:items-center min-[1400px]:justify-between">
+            {/* Row 1 on compact widths (<1400px): title left, primary CTA + view switcher right */}
+            <div className="flex items-center justify-between gap-3 min-[1400px]:contents">
+              <span className="mono shrink-0 text-[12px] font-semibold uppercase tracking-[0.08em] text-muted-foreground min-[1400px]:order-1">
+                {isSearching
+                  ? `PRESETS (${filteredPresets.length} OF ${libraryPresets.length})`
+                  : `PRESETS (${libraryPresets.length})`}
+              </span>
 
-            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2.5">
-              <Select
-                value={categoryFilter}
-                onValueChange={(value) => {
-                  const next = (value as string | null) ?? ALL_CATEGORIES;
-                  applyFilters(() => setCategoryFilter(next));
-                }}
-              >
-                <SelectTrigger
+              <div className="flex shrink-0 items-center gap-2.5 min-[1400px]:order-3">
+                <Button
+                  variant="default"
                   size="sm"
-                  aria-label="Filter presets by category"
-                  className="h-[36px] w-[138px] shrink-0 rounded-[8px] border-border-hover bg-surface font-display text-[13px] font-medium focus-visible:ring-1 focus-visible:ring-primary-border min-[1220px]:w-[152px]"
+                  onClick={() => onCreateNew()}
+                  title="Create a new preset (Ctrl+N)"
+                  className="h-[36px] gap-1.5 rounded-[8px] px-3.5 text-[13px]"
                 >
-                  <SelectValue>
-                    {(value: string | null) =>
-                      value && value !== ALL_CATEGORIES
-                        ? value === NO_CATEGORY
-                          ? "No category"
-                          : value
-                        : "All categories"
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL_CATEGORIES}>All categories</SelectItem>
-                  {categories.map((category) => (
-                    <SelectItem key={category} value={category}>
-                      {category}
-                    </SelectItem>
-                  ))}
-                  {showUncategorised && (
-                    <SelectItem value={NO_CATEGORY}>No category</SelectItem>
-                  )}
-                </SelectContent>
-              </Select>
+                  <Plus className="icon-spin-90 size-3.5" strokeWidth={2.3} />
+                  Create preset
+                </Button>
 
-              <div className="relative min-w-[140px] flex-1 max-w-[232px]">
+                {/* Segmented Grid / Carousel switcher with crisp sliding thumb */}
+                <div
+                  role="group"
+                  aria-label="Library view mode"
+                  className="relative inline-flex h-[36px] items-center gap-[3px] rounded-[8px] border border-border bg-surface p-[3px]"
+                >
+                  <span
+                    data-slot="view-thumb"
+                    aria-hidden="true"
+                    className={cn(
+                      "pointer-events-none absolute top-[3px] left-[3px] size-[28px] rounded-[6px] bg-surface-hover transition-transform duration-[180ms] ease-[var(--ease-move)]",
+                      libraryView === "carousel" ? "translate-x-[31px]" : "translate-x-0",
+                    )}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setView("grid")}
+                    title="Grid view"
+                    aria-label="Grid view"
+                    aria-pressed={libraryView === "grid"}
+                    className={cn(
+                      "relative z-10 inline-flex size-[28px] items-center justify-center rounded-[6px] transition-[color] duration-[140ms] ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      libraryView === "grid"
+                        ? "text-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <LayoutGrid className="size-3.5" strokeWidth={1.7} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setView("carousel")}
+                    title="Carousel view"
+                    aria-label="Carousel view"
+                    aria-pressed={libraryView === "carousel"}
+                    className={cn(
+                      "relative z-10 inline-flex size-[28px] items-center justify-center rounded-[6px] transition-[color] duration-[140ms] ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      libraryView === "carousel"
+                        ? "text-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <GalleryHorizontalEnd className="size-3.5" strokeWidth={1.7} />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Row 2 on compact widths (<1400px), inline center on wide viewports */}
+            <div className="flex min-w-0 flex-1 items-center gap-2.5 min-[1400px]:order-2 min-[1400px]:justify-end">
+              {/* Hick's Law: only show category filter when categories exist */}
+              {categories.length > 0 && (
+                <Select
+                  value={categoryFilter}
+                  onValueChange={(value) => {
+                    const next = (value as string | null) ?? ALL_CATEGORIES;
+                    if (next === categoryFilter) return;
+                    applyFilters(() => setCategoryFilter(next));
+                  }}
+                >
+                  <SelectTrigger
+                    size="sm"
+                    aria-label="Filter presets by category"
+                    className="h-[36px] w-[138px] shrink-0 rounded-[8px] border-border-hover bg-surface font-display text-[13px] font-medium focus-visible:ring-1 focus-visible:ring-primary-border min-[1280px]:w-[152px]"
+                  >
+                    <SelectValue>
+                      {(value: string | null) =>
+                        value && value !== ALL_CATEGORIES
+                          ? value === NO_CATEGORY
+                            ? "No category"
+                            : value
+                          : "All categories"
+                      }
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_CATEGORIES}>All categories</SelectItem>
+                    {categories.map((category) => (
+                      <SelectItem key={category} value={category}>
+                        {category}
+                      </SelectItem>
+                    ))}
+                    {showUncategorised && (
+                      <SelectItem value={NO_CATEGORY}>No category</SelectItem>
+                    )}
+                  </SelectContent>
+                </Select>
+              )}
+
+              {/* Frequency of Use: sort by usage once presets have been applied */}
+              {libraryPresets.length >= 2 && (hasUsageData || sortMode !== "default") && (
+                <Select
+                  value={sortMode}
+                  onValueChange={(value) => {
+                    if (value === "default" || value === "frequent" || value === "recent") {
+                      handleSortChange(value);
+                    }
+                  }}
+                >
+                  <SelectTrigger
+                    size="sm"
+                    aria-label="Sort presets"
+                    className="h-[36px] w-[114px] shrink-0 rounded-[8px] border-border-hover bg-surface font-display text-[12.5px] font-medium focus-visible:ring-1 focus-visible:ring-primary-border"
+                  >
+                    <SelectValue>
+                      {(value: string | null) =>
+                        value === "frequent"
+                          ? "Most used"
+                          : value === "recent"
+                            ? "Recent"
+                            : "Default"
+                      }
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="default">Default</SelectItem>
+                    <SelectItem value="frequent">Most used</SelectItem>
+                    <SelectItem value="recent">Recent</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+
+              <div className="relative min-w-[140px] flex-1 min-[1400px]:max-w-[232px]">
                 <Search
                   className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-subtle-fg"
                   aria-hidden="true"
@@ -649,22 +846,22 @@ export default function MonitorList({
                   type="search"
                   value={query}
                   onChange={(e) => {
-                    const value = (e.target as HTMLInputElement).value;
-                    applyFilters(() => setQuery(value));
+                    // Doherty Threshold: update search synchronously on every keystroke (0ms lag)
+                    setQuery((e.target as HTMLInputElement).value);
                   }}
                   onKeyDown={(e) => {
                     if (e.key !== "Escape") return;
                     e.preventDefault();
                     e.stopPropagation();
-                    if (query) applyFilters(() => setQuery(""));
+                    if (query) setQuery("");
                     else (e.target as HTMLInputElement).blur();
                   }}
                   placeholder="Search presets…"
                   aria-label="Search presets"
-                  title="Search presets (/)"
+                  title="Search presets (/ or Ctrl+F)"
                   className={cn(
                     "h-[36px] w-full rounded-[8px] border-border-hover bg-surface py-1.5 pl-8 font-mono text-[12.5px] md:text-[12.5px] [&::-webkit-search-cancel-button]:appearance-none",
-                    isSearching ? "pr-8" : "pr-8",
+                    isSearching ? "pr-9" : "pr-8",
                   )}
                 />
                 {isSearching ? (
@@ -673,7 +870,7 @@ export default function MonitorList({
                     aria-label="Clear filters"
                     title="Clear filters"
                     onClick={clearFilters}
-                    className="absolute top-1/2 right-1.5 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-[5px] text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="absolute top-1/2 right-1 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-[5px] text-muted-foreground transition-[color,background-color,transform] duration-[120ms] ease-[var(--ease-out)] after:absolute after:-inset-1 after:content-[''] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-90 focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <X className="size-3.5" />
                   </button>
@@ -693,14 +890,14 @@ export default function MonitorList({
                 disabled={bundleBusy}
                 title="Import presets from a .chromadeck.json bundle"
                 aria-label="Import presets"
-                className="btn-3d inline-flex h-[36px] items-center gap-1.5 rounded-[8px] border border-border-hover bg-surface px-3 font-display text-[12.5px] font-medium text-muted-foreground hover:border-white/22 hover:bg-surface-hover hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
+                className="btn-3d inline-flex h-[36px] shrink-0 items-center gap-1.5 rounded-[8px] border border-border-hover bg-surface px-3 font-display text-[12.5px] font-medium text-muted-foreground hover:border-white/22 hover:bg-surface-hover hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
               >
                 {importDone ? (
                   <Check className="icon-morph-in size-3.5 shrink-0 text-primary" strokeWidth={2.2} />
                 ) : (
                   <Upload className="icon-nudge-up size-3.5 shrink-0" />
                 )}
-                <span className="hidden min-[1180px]:inline">
+                <span className="hidden min-[1280px]:inline">
                   {importDone ? "Imported" : "Import"}
                 </span>
               </button>
@@ -711,79 +908,24 @@ export default function MonitorList({
                 disabled={bundleBusy || presets.length === 0}
                 title="Export all presets to a .chromadeck.json bundle"
                 aria-label="Export all presets"
-                className="btn-3d inline-flex h-[36px] items-center gap-1.5 rounded-[8px] border border-border-hover bg-surface px-3 font-display text-[12.5px] font-medium text-muted-foreground hover:border-white/22 hover:bg-surface-hover hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
+                className="btn-3d inline-flex h-[36px] shrink-0 items-center gap-1.5 rounded-[8px] border border-border-hover bg-surface px-3 font-display text-[12.5px] font-medium text-muted-foreground hover:border-white/22 hover:bg-surface-hover hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
               >
                 {exportDone ? (
                   <Check className="icon-morph-in size-3.5 shrink-0 text-primary" strokeWidth={2.2} />
                 ) : (
                   <Download className="icon-nudge-down size-3.5 shrink-0" />
                 )}
-                <span className="hidden min-[1180px]:inline">
+                <span className="hidden min-[1280px]:inline">
                   {exportDone ? "Exported" : "Export"}
                 </span>
               </button>
-
-              <Button
-                variant="default"
-                size="sm"
-                onClick={() => onCreateNew()}
-                className="h-[36px] gap-1.5 rounded-[8px] px-3.5 text-[13px]"
-              >
-                <Plus className="icon-spin-90 size-3.5" strokeWidth={2.3} />
-                Create preset
-              </Button>
-
-              {/* Segmented Grid / Carousel switcher with sliding active thumb */}
-              <div
-                role="group"
-                aria-label="Library view mode"
-                className="relative inline-flex h-[36px] items-center gap-[3px] rounded-[8px] border border-border bg-surface p-[3px]"
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "pointer-events-none absolute top-[3px] left-[3px] size-[28px] rounded-[6px] bg-surface-hover transition-transform duration-[180ms] ease-[var(--ease-move)]",
-                    libraryView === "carousel" ? "translate-x-[31px]" : "translate-x-0",
-                  )}
-                />
-                <button
-                  type="button"
-                  onClick={() => setView("grid")}
-                  title="Grid view"
-                  aria-label="Grid view"
-                  aria-pressed={libraryView === "grid"}
-                  className={cn(
-                    "relative z-10 inline-flex size-[28px] items-center justify-center rounded-[6px] transition-[color] duration-[140ms] ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    libraryView === "grid"
-                      ? "text-foreground"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <LayoutGrid className="size-3.5" strokeWidth={1.7} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setView("carousel")}
-                  title="Carousel view"
-                  aria-label="Carousel view"
-                  aria-pressed={libraryView === "carousel"}
-                  className={cn(
-                    "relative z-10 inline-flex size-[28px] items-center justify-center rounded-[6px] transition-[color] duration-[140ms] ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    libraryView === "carousel"
-                      ? "text-foreground"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <GalleryHorizontalEnd className="size-3.5" strokeWidth={1.7} />
-                </button>
-              </div>
             </div>
           </div>
         }
         footer={
-          <div className="flex shrink-0 items-center justify-between gap-4 rounded-[9px] border border-border bg-surface px-5 py-3.5">
+          <div className="relative z-10 flex shrink-0 items-center justify-between gap-4 rounded-[8px] border border-border bg-surface px-5 py-3">
             <span className="truncate font-body text-[13px] text-subtle-fg">
-              Tip: Drag a cartridge onto a monitor bay to apply — or drag between bays to copy.
+              Tip: Drag a cartridge onto a monitor bay to apply, or drag between bays to copy.
             </span>
             <span
               className="shrink-0 font-mono text-[12px]"
@@ -872,7 +1014,7 @@ function LibraryScrollRoot({
       <div
         ref={scrollRef}
         data-drag-scroll="true"
-        className="scroll-fade-y -mx-2 -mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-clip px-2 pt-2"
+        className="scroll-fade-y relative z-0 -mx-2 -mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pt-2"
       >
         {children}
       </div>

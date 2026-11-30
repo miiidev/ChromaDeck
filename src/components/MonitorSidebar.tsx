@@ -90,7 +90,7 @@ function MonitorNameEditor({
           type="button"
           onClick={() => void save()}
           disabled={saving}
-          className="shrink-0 rounded-[4px] px-1 font-mono text-[9px] text-primary hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex min-h-[28px] shrink-0 items-center rounded-[5px] border border-primary-border bg-primary-subtle px-2.5 font-mono text-[11px] font-medium text-primary transition-[opacity,transform] duration-[120ms] ease-[var(--ease-out)] hover:opacity-90 active:duration-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {saving ? "…" : "Save"}
         </button>
@@ -98,7 +98,7 @@ function MonitorNameEditor({
           type="button"
           onClick={() => setEditing(false)}
           disabled={saving}
-          className="shrink-0 rounded-[4px] px-1 font-mono text-[9px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex min-h-[28px] shrink-0 items-center rounded-[5px] px-2 font-mono text-[11px] text-muted-foreground transition-[color,background-color,transform] duration-[120ms] ease-[var(--ease-out)] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Cancel
         </button>
@@ -124,9 +124,9 @@ function MonitorNameEditor({
         }}
         title="Rename monitor"
         aria-label={`Rename monitor ${displayName}`}
-        className="shrink-0 rounded-[4px] p-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/pad:opacity-100"
+        className="relative shrink-0 rounded-[5px] p-1.5 text-muted-foreground opacity-0 transition-[opacity,color,background-color,transform] duration-[140ms] ease-[var(--ease-out)] after:absolute after:-inset-1.5 after:content-[''] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-95 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/pad:opacity-100"
       >
-        <Pencil className="size-3" strokeWidth={1.7} />
+        <Pencil className="size-3.5" strokeWidth={1.7} />
       </button>
     </span>
   );
@@ -429,13 +429,14 @@ function MonitorBayCard({
     <div
       data-drop-monitor={monitor.edid_id}
       data-drop-enabled={connected ? "true" : "false"}
+      data-drop-active={showValidDrop ? "true" : undefined}
       data-slot="monitor-screen"
       role="region"
       aria-label={`${displayName} — ${badgeTone.label}`}
       tabIndex={0}
       onKeyDown={handleCardKeyDown}
       className={cn(
-        "group/pad monitor-card-enter relative flex shrink-0 flex-col gap-3 rounded-[11px] border bg-surface-raised p-4 outline-none transition-[border-color,background-color,box-shadow] duration-[var(--motion-fast)] focus-visible:ring-[3px] focus-visible:ring-ring",
+        "group/pad monitor-card-enter relative flex shrink-0 flex-col gap-3 rounded-[8px] border bg-surface-raised p-4 outline-none transition-[border-color,background-color,box-shadow,opacity,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] focus-visible:ring-[3px] focus-visible:ring-ring",
         !connected && "border-dashed border-border-hover",
         connected && !activeAccent && !isHdr && "border-border-hover",
         isOfflineHover && "cursor-not-allowed border-destructive drop-shake",
@@ -472,7 +473,7 @@ function MonitorBayCard({
           {isHdr ? (
             <span
               data-slot="hdr-badge"
-              title="HDR is active — press Win+Alt+B to switch to SDR before applying presets"
+              title="HDR is active. Press Win+Alt+B to switch to SDR before applying presets"
               className="mono inline-flex shrink-0 items-center gap-1 rounded-[5px] border border-destructive/55 bg-destructive/16 px-2 py-[3px] text-[10.5px] font-medium leading-none tracking-[0.05em] uppercase text-destructive-text"
             >
               <AlertTriangle className="size-3 shrink-0" strokeWidth={2} />
@@ -560,7 +561,7 @@ function MonitorBayCard({
         ) : isHdr ? (
           <div className="flex flex-col gap-0.5">
             <span className="font-display text-[13.5px] font-semibold leading-tight text-destructive-text">
-              HDR active — SDR presets paused
+              HDR active: SDR presets paused
             </span>
             <span className="font-mono text-[11px] leading-tight text-subtle-fg">
               Press Win+Alt+B to switch to SDR
@@ -649,7 +650,7 @@ function MonitorBayCard({
       <div className="flex items-center justify-between gap-2 pt-0.5">
         <div
           className={cn(
-            "flex items-center gap-4",
+            "flex items-center gap-2",
             !connected && "opacity-40 transition-opacity hover:opacity-100",
           )}
         >
@@ -658,21 +659,21 @@ function MonitorBayCard({
             onClick={(e) => void handleReset(e.shiftKey)}
             disabled={resetting}
             title="Reset this monitor to default colours (Shift+click to also dissociate ChromaDeck ICC profiles)"
-            className="inline-flex items-center gap-1.5 rounded-[6px] px-1.5 py-1 font-mono text-[12px] text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-surface-hover hover:text-foreground active:duration-[60ms] active:translate-y-[0.5px] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[7px] px-2.5 py-1.5 font-mono text-[12px] text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-[0.97] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
             {resetDone ? (
               <Check className="icon-morph-in size-3.5 shrink-0 text-primary" strokeWidth={2.2} />
             ) : (
-              <ResetGlyph className={cn("icon-nudge-spin size-3.5 shrink-0", resetting && "animate-spin")} />
+              <ResetGlyph className={cn("icon-wind-ccw size-3.5 shrink-0", resetting && "animate-spin")} />
             )}
-            <span>{resetting ? "…" : resetDone ? "Reset" : "Reset"}</span>
+            <span>{resetting ? "…" : "Reset"}</span>
           </button>
           <button
             type="button"
             onClick={() => void handleProbe()}
             disabled={probing}
             title="Read live hardware state for this monitor (changes nothing)"
-            className="inline-flex items-center gap-1.5 rounded-[6px] px-1.5 py-1 font-mono text-[12px] text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-surface-hover hover:text-foreground active:duration-[60ms] active:translate-y-[0.5px] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[7px] px-2.5 py-1.5 font-mono text-[12px] text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-[0.97] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
             {probeDone ? (
               <Check className="icon-morph-in size-3.5 shrink-0 text-primary" strokeWidth={2.2} />
@@ -699,7 +700,7 @@ function MonitorBayCard({
                 setUnpinError(`Unpin failed: ${String(error)}`);
               }
             }}
-            className="inline-flex items-center gap-1.5 rounded-[6px] px-1.5 py-1 font-mono text-[12px] transition-[background-color,opacity,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-surface-hover hover:opacity-90 active:duration-[60ms] active:translate-y-[0.5px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[7px] px-2.5 py-1.5 font-mono text-[12px] transition-[background-color,opacity,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-surface-hover hover:opacity-90 active:duration-0 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             style={{ color: activeAccent ?? "var(--color-primary)" }}
           >
             <PinOff className="size-3.5 shrink-0" strokeWidth={1.7} />
@@ -738,7 +739,7 @@ function ResetAllConfirmDialog({
       }}
     >
       <DialogContent className="sm:max-w-[440px]" showCloseButton={false}>
-        <div className="inline-flex size-11 items-center justify-center rounded-[10px] border border-destructive-border bg-destructive-subtle text-destructive-text">
+        <div className="danger-icon-enter inline-flex size-11 items-center justify-center rounded-[10px] border border-destructive-border bg-destructive-subtle text-destructive-text">
           <ResetGlyph className="size-5" />
         </div>
 
@@ -862,9 +863,9 @@ function ResetAllButton({
         onClick={() => setConfirmOpen(true)}
         disabled={resetting || nothingToDo}
         title="Reset every connected screen to default colours and remove all pins"
-        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 py-1 font-display text-[12.5px] font-medium text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-surface-hover hover:text-foreground active:duration-[60ms] active:translate-y-[0.5px] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-45"
+        className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[7px] px-2.5 py-1.5 font-display text-[12.5px] font-medium text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-[0.97] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-45"
       >
-        <ResetGlyph className="size-3.5 shrink-0" />
+        <ResetGlyph className="icon-wind-ccw size-3.5 shrink-0" />
         <span>Reset all</span>
       </button>
       {confirmOpen && (
@@ -1009,7 +1010,7 @@ export default function MonitorSidebar({
                 onClick={() => void handleIdentify()}
                 disabled={identifying}
                 title="Show monitor numbers on each display"
-                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 py-1 font-display text-[12.5px] font-medium text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-surface-hover hover:text-foreground active:duration-[60ms] active:translate-y-[0.5px] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-45"
+                className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[7px] px-2.5 py-1.5 font-display text-[12.5px] font-medium text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-[0.97] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-45"
               >
                 <IdentifyGlyph className="size-3.5 shrink-0" />
                 <span>{identifying ? "…" : "Identify"}</span>

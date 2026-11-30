@@ -26,8 +26,9 @@ describe("normalizeProgramName", () => {
     ).toBe("chrome.exe");
   });
 
-  it("trims surrounding whitespace", () => {
+  it("trims surrounding whitespace and Windows Copy-as-path quotes", () => {
     expect(normalizeProgramName("  vlc.exe ")).toBe("vlc.exe");
+    expect(normalizeProgramName('"C:\\Program Files\\App\\studio.exe"')).toBe("studio.exe");
   });
 
   it("rejects empty input and names with inner whitespace", () => {

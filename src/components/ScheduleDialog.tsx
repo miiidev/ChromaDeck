@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Monitor, Preset, ScheduleRule } from "../lib/types";
 import { listSchedules, saveSchedules } from "../lib/tauri";
-import { isOvernightWindow, validateScheduleRule } from "../lib/schedule";
+import { isOvernightWindow, normalizeHhmm, validateScheduleRule } from "../lib/schedule";
 import { scheduleTimelineSegments } from "../lib/spectrum";
 import { useScrollFade } from "../lib/useScrollFade";
 import {
@@ -50,6 +50,7 @@ export default function ScheduleDialog({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorShakeTick, setErrorShakeTick] = useState(0);
   const rulesScrollRef = useRef<HTMLDivElement>(null);
   useScrollFade(rulesScrollRef, [rules.length, loading, open]);
 
@@ -107,25 +108,48 @@ export default function ScheduleDialog({
   };
 
   const handleSave = async () => {
-    for (let i = 0; i < rules.length; i++) {
-      const msg = validateScheduleRule(rules[i]);
+    // Postel's Law: forgive casual time formats ("9pm", "9:00", "2100") and normalize to strict HH:MM
+    const normalized = rules.map((rule) => ({
+      ...rule,
+      start_time: normalizeHhmm(rule.start_time) ?? rule.start_time.trim(),
+      end_time: normalizeHhmm(rule.end_time) ?? rule.end_time.trim(),
+    }));
+    setRules(normalized);
+
+    for (let i = 0; i < normalized.length; i++) {
+      const msg = validateScheduleRule(normalized[i]);
       if (msg) {
         setError(`Rule ${i + 1}: ${msg}`);
+        setErrorShakeTick((t) => t + 1);
         return;
       }
     }
     setSaving(true);
     setError(null);
     try {
-      const saved = await saveSchedules(rules);
+      const saved = await saveSchedules(normalized);
       onSaved(saved);
       onClose();
     } catch (err) {
       setError(`Save failed: ${String(err)}`);
+      setErrorShakeTick((t) => t + 1);
     } finally {
       setSaving(false);
     }
   };
+
+  // Jakob's Law: Ctrl+S / Cmd+S saves schedules cleanly
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (!saving && !loading) void handleSave();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   return (
     <Dialog
@@ -151,10 +175,10 @@ export default function ScheduleDialog({
           </DialogDescription>
         </div>
 
-        {/* ── Precedence breadcrumb strip ──────────────────────────── */}
+        {/* ── Precedence strip (flat inset, no redundant card border) ── */}
         <div
           data-slot="schedule-precedence"
-          className="flex flex-wrap items-center gap-2 rounded-[9px] border border-border bg-background px-3.5 py-2.5"
+          className="flex flex-wrap items-center gap-2 rounded-[8px] bg-background px-3.5 py-2.5"
         >
           <span className="mono text-[10.5px] tracking-[0.06em] uppercase text-subtle-fg">
             PRECEDENCE
@@ -178,8 +202,9 @@ export default function ScheduleDialog({
 
         {error && (
           <div
+            key={errorShakeTick}
             role="alert"
-            className="rounded-[8px] border border-destructive-border bg-destructive-subtle px-3.5 py-2.5 font-mono text-[12px] text-destructive-text"
+            className="error-shake rounded-[8px] border border-destructive-border bg-destructive-subtle px-3.5 py-2.5 font-mono text-[12px] text-destructive-text"
           >
             {error}
           </div>
@@ -220,7 +245,7 @@ export default function ScheduleDialog({
                   key={rule.id || index}
                   data-slot="schedule-rule-row"
                   className={cn(
-                    "enter-slide-down flex flex-col gap-4 rounded-[10px] border border-border-hover bg-surface p-5 transition-[opacity,border-color] duration-[180ms] ease-[var(--ease-out)]",
+                    "enter-slide-down flex flex-col gap-4 rounded-[8px] border border-border bg-surface p-4 transition-[opacity,border-color] duration-[180ms] ease-[var(--ease-out)]",
                     !rule.enabled && "opacity-55",
                   )}
                 >
@@ -308,9 +333,9 @@ export default function ScheduleDialog({
                       onClick={() => removeRule(index)}
                       aria-label={`Delete schedule rule ${index + 1}`}
                       title="Remove rule"
-                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-[7px] text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="inline-flex size-9 shrink-0 items-center justify-center rounded-[7px] text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-destructive/10 hover:text-destructive-text active:duration-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <Trash2 className="size-4" />
+                      <Trash2 className="icon-trash-lift size-4" />
                     </button>
                   </div>
 
@@ -322,18 +347,23 @@ export default function ScheduleDialog({
                       </span>
                       <Input
                         type="text"
-                        inputMode="numeric"
-                        maxLength={5}
+                        inputMode="text"
+                        maxLength={10}
                         value={rule.start_time}
                         placeholder="21:00"
+                        title="Accepts 21:00, 9pm, 9:30 pm, 2100"
                         aria-label={`Start time for rule ${index + 1}`}
                         onChange={(e) =>
                           updateRule(index, {
                             start_time: (e.target as HTMLInputElement).value,
                           })
                         }
+                        onBlur={(e) => {
+                          const norm = normalizeHhmm((e.target as HTMLInputElement).value);
+                          if (norm) updateRule(index, { start_time: norm });
+                        }}
                         className={cn(
-                          "h-8 w-[76px] rounded-[7px] bg-background px-2 text-center font-mono text-[13px] font-medium tabular-nums",
+                          "h-8 w-[84px] rounded-[7px] bg-background px-2 text-center font-mono text-[13px] font-medium tabular-nums",
                           overnight
                             ? "border-schedule-night/45"
                             : "border-schedule-day/45",
@@ -344,18 +374,23 @@ export default function ScheduleDialog({
                       </span>
                       <Input
                         type="text"
-                        inputMode="numeric"
-                        maxLength={5}
+                        inputMode="text"
+                        maxLength={10}
                         value={rule.end_time}
                         placeholder="07:00"
+                        title="Accepts 07:00, 7am, 7:30 am, 700"
                         aria-label={`End time for rule ${index + 1}`}
                         onChange={(e) =>
                           updateRule(index, {
                             end_time: (e.target as HTMLInputElement).value,
                           })
                         }
+                        onBlur={(e) => {
+                          const norm = normalizeHhmm((e.target as HTMLInputElement).value);
+                          if (norm) updateRule(index, { end_time: norm });
+                        }}
                         className={cn(
-                          "h-8 w-[76px] rounded-[7px] bg-background px-2 text-center font-mono text-[13px] font-medium tabular-nums",
+                          "h-8 w-[84px] rounded-[7px] bg-background px-2 text-center font-mono text-[13px] font-medium tabular-nums",
                           overnight
                             ? "border-schedule-night/45"
                             : "border-schedule-day/45",

@@ -38,7 +38,7 @@ test.describe("Phase 7 — Keyboard Deck Navigation, Live Announcements & Reduce
     await page.keyboard.press("Enter");
     const applyDialog = page.getByRole("dialog");
     await expect(applyDialog).toBeVisible();
-    await expect(applyDialog.getByText("APPLY PRESET", { exact: true })).toBeVisible();
+    await expect(applyDialog.getByRole("heading", { name: /^Apply /i })).toBeVisible();
     await applyDialog.getByRole("button", { name: "Cancel" }).click();
     await expect(applyDialog).toHaveCount(0);
 
@@ -47,7 +47,7 @@ test.describe("Phase 7 — Keyboard Deck Navigation, Live Announcements & Reduce
     await page.keyboard.press("e");
     const editorDialog = page.getByRole("dialog");
     await expect(editorDialog).toBeVisible();
-    await expect(editorDialog.getByText(/Fine-tune your display perspective/i)).toBeVisible();
+    await expect(editorDialog.getByRole("heading", { name: /^Edit /i })).toBeVisible();
     await editorDialog.getByRole("button", { name: "Cancel" }).click();
     await expect(editorDialog).toHaveCount(0);
 
@@ -95,12 +95,6 @@ test.describe("Phase 7 — Keyboard Deck Navigation, Live Announcements & Reduce
     await page.setViewportSize({ width: 1360, height: 860 });
     await page.goto("/");
     await page.waitForTimeout(250);
-
-    const glintDisplay = await page
-      .locator('[data-slot="card-glint"]')
-      .first()
-      .evaluate((el) => getComputedStyle(el).display);
-    expect(glintDisplay).toBe("none");
 
     const createBtn = page.getByRole("button", { name: /Create preset/i });
     await createBtn.hover();

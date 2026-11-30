@@ -69,6 +69,11 @@ describe("filterPresets — text", () => {
     const tagged = [{ ...preset("f", "Movie - Warm"), color_tag: "#ff0000" }];
     expect(filterPresets(tagged, "#ff0000")).toEqual([]);
   });
+
+  it("forgives hyphen and underscore separators in search queries (Postel's Law)", () => {
+    expect(names(filterPresets(PRESETS, "warm-cinema"))).toEqual(["Movie - Warm Cinema"]);
+    expect(names(filterPresets(PRESETS, "low_blue"))).toEqual(["Night - Low Blue"]);
+  });
 });
 
 describe("filterPresets — category", () => {

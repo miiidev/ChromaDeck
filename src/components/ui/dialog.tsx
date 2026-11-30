@@ -63,7 +63,7 @@ function DialogContent({
             data-slot="dialog-close"
             render={
               <button
-                className="absolute top-5 right-5 z-20 shrink-0 rounded-[8px] border border-border bg-surface p-1.5 text-muted-foreground transition-[background-color,border-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:border-white/22 hover:bg-surface-hover hover:text-foreground active:duration-[60ms] active:translate-y-[0.5px] focus-visible:outline-2 focus-visible:outline-ring"
+                className="absolute top-4 right-4 z-20 inline-flex size-9 shrink-0 items-center justify-center rounded-[8px] border border-border bg-surface text-muted-foreground transition-[background-color,border-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:border-white/22 hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-95 focus-visible:outline-2 focus-visible:outline-ring"
                 type="button"
                 aria-label="Close"
               />

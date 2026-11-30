@@ -35,12 +35,16 @@ export function hasUncategorisedPresets(presets: Preset[]): boolean {
   return presets.some((preset) => !splitCategory(preset.name).category);
 }
 
+function normalizeSearchText(raw: string): string {
+  return raw.toLowerCase().replace(/[-_/]+/g, " ");
+}
+
 export function filterPresets(
   presets: Preset[],
   query: string,
   category: string = ALL_CATEGORIES,
 ): Preset[] {
-  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const tokens = normalizeSearchText(query).trim().split(/\s+/).filter(Boolean);
   return presets.filter((preset) => {
     const { category: presetCategory } = splitCategory(preset.name);
     if (category === NO_CATEGORY) {
@@ -49,7 +53,8 @@ export function filterPresets(
       return false;
     }
     if (tokens.length === 0) return true;
-    const name = preset.name.toLowerCase();
-    return tokens.every((token) => name.includes(token));
+    const rawName = preset.name.toLowerCase();
+    const normName = normalizeSearchText(preset.name);
+    return tokens.every((token) => rawName.includes(token) || normName.includes(token));
   });
 }

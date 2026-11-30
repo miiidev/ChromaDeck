@@ -19,6 +19,7 @@ import {
   DEFAULT_PRESET_INPUT,
   applyCapturedState,
   clampSliderValue,
+  parseNumericInput,
   presetToFormValues,
   resetSliderValues,
   withClearedIcc,
@@ -196,6 +197,9 @@ export default function PresetEditor({
   const [loadingPrograms, setLoadingPrograms] = useState(false);
   const [recordingShortcut, setRecordingShortcut] = useState(false);
   const [shortcutError, setShortcutError] = useState<string | null>(null);
+  const [errorShakeTick, setErrorShakeTick] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     void setHotkeysSuspended(recordingShortcut);
@@ -491,6 +495,21 @@ export default function PresetEditor({
     }
   };
 
+  // Jakob's Law: Ctrl+S / Cmd+S saves the preset from anywhere inside the editor
+  useEffect(() => {
+    if (!dialogOpen || recordingShortcut) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (!saving && !iccImporting) {
+          formRef.current?.requestSubmit();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [dialogOpen, recordingShortcut, saving, iccImporting]);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const categoryInvalid = category.includes(" - ");
@@ -498,6 +517,10 @@ export default function PresetEditor({
     const errs: ValidationErrors = {};
     if (!validatePresetForm(form, errs) || categoryInvalid) {
       setErrors(errs);
+      setErrorShakeTick((t) => t + 1);
+      if (errs.name) {
+        nameInputRef.current?.focus();
+      }
       return;
     }
     const payload: PresetInput = {
@@ -554,9 +577,8 @@ export default function PresetEditor({
     hue_deg: form.hue_deg,
   };
 
-  const eyebrow = isEditing
-    ? `PRESET STUDIO / ${editPreset?.name.replace(" - ", " · ").toUpperCase()}`
-    : "PRESET STUDIO / NEW";
+  const editSplit = editPreset ? splitCategory(editPreset.name) : null;
+  const dialogTitleText = isEditing ? `Edit ${editSplit?.title ?? editPreset?.name}` : "New preset";
 
   const slidersAllNeutral =
     form.gamma === NEUTRAL.gamma &&
@@ -584,32 +606,28 @@ export default function PresetEditor({
         scrollBody={false}
         className="max-h-[calc(100dvh-2.5rem)] w-[min(96vw,1140px)] max-w-[1140px] sm:max-w-[1140px]"
       >
-        <DialogHeader className="shrink-0 gap-1.5">
-          <span
-            className="mono truncate text-[11px] font-medium uppercase tracking-[0.08em] text-primary"
-            title={eyebrow}
-          >
-            {eyebrow}
-          </span>
-          <DialogTitle className="font-display text-[25px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
-            Fine-tune your display perspective
+        <DialogHeader className="shrink-0 gap-1">
+          <DialogTitle className="truncate font-display text-[22px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
+            {dialogTitleText}
           </DialogTitle>
-          <DialogDescription className="sr-only">
-            Adjust colour curves, RGB gains, opt-in DDC/CI hardware backlight, ICC profiles, auto-apply programs, and global shortcuts.
+          <DialogDescription className="font-body text-[13px] text-muted-foreground">
+            {isEditing && editSplit?.category
+              ? `${editSplit.category} preset. Adjust colour curves, RGB gains, hardware backlight, or automation rules.`
+              : "Adjust colour curves, RGB gains, hardware backlight, ICC profiles, and auto-apply rules."}
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col gap-6">
+        <form ref={formRef} onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col gap-5">
           {/* ── Split-Pane Calibration Workbench (scrolls cleanly with pinned header + footer) ── */}
           <div
             ref={bodyScrollRef}
             className="scroll-fade-y -mx-2 -mt-1 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pt-1 pb-4"
           >
-          <div className="grid grid-cols-1 items-start gap-7 min-[840px]:grid-cols-[minmax(320px,410px)_1fr]">
+          <div className="grid grid-cols-1 items-start gap-7 min-[840px]:grid-cols-[minmax(320px,400px)_1fr]">
             {/* ══ LEFT COLUMN: Pinned Optical Preview + Hardware + Identity ══ */}
-            <div className="flex min-w-0 flex-col gap-5 min-[840px]:sticky min-[840px]:top-0">
+            <div className="flex min-w-0 flex-col gap-4 min-[840px]:sticky min-[840px]:top-0">
               {/* Before / After 10-swatch comparison */}
-              <div className="flex flex-col gap-4 rounded-[10px] border border-border-hover bg-surface p-5">
+              <div className="flex flex-col gap-3.5 rounded-[8px] border border-border bg-surface p-4">
                 <SwatchStrip label="ORIGINAL (IDENTITY)" params={IDENTITY_PREVIEW} />
                 <SwatchStrip label="ADJUSTED (LIVE CURVE)" params={previewParams} highlight />
               </div>
@@ -619,8 +637,8 @@ export default function PresetEditor({
                 <div
                   data-slot="editor-hardware-bar"
                   className={cn(
-                    "flex flex-col gap-3 rounded-[10px] border bg-background p-4 transition-colors",
-                    livePreview ? "border-primary-border" : "border-border-hover",
+                    "flex flex-col gap-2.5 rounded-[8px] border bg-background p-3.5 transition-colors",
+                    livePreview ? "border-primary-border" : "border-border",
                   )}
                 >
                   <div className="flex items-center justify-between gap-2.5">
@@ -727,8 +745,8 @@ export default function PresetEditor({
                 </div>
               )}
 
-              {/* Identity + Tag Colour & Shape card */}
-              <div className="flex flex-col gap-4 rounded-[10px] border border-border bg-surface p-5">
+              {/* Identity + Tag Colour & Shape (flat divider section, no nested box) */}
+              <div className="flex flex-col gap-3.5 border-t border-border pt-4">
                 <div className="grid grid-cols-2 gap-3">
                   <div className="flex min-w-0 flex-col gap-1.5">
                     <Label
@@ -738,6 +756,7 @@ export default function PresetEditor({
                       PRESET NAME
                     </Label>
                     <Input
+                      ref={nameInputRef}
                       id="preset-name"
                       type="text"
                       value={form.name}
@@ -747,7 +766,10 @@ export default function PresetEditor({
                       className="h-[38px] rounded-[7px] border-border-hover bg-background px-3 text-[13px] font-medium"
                     />
                     {errors.name && (
-                      <p className="mono text-[11px] text-destructive-text validation-slide">
+                      <p
+                        key={errorShakeTick}
+                        className="mono text-[11px] text-destructive-text validation-slide error-shake"
+                      >
                         {errors.name}
                       </p>
                     )}
@@ -789,7 +811,7 @@ export default function PresetEditor({
                               setCategory("");
                               setCategoryError(null);
                             }}
-                            className="absolute top-1/2 right-1 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-[5px] text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="absolute top-1/2 right-1 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-[5px] text-muted-foreground transition-[color,background-color,transform] duration-[120ms] ease-[var(--ease-out)] after:absolute after:-inset-1 after:content-[''] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-90 focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <X className="size-3" />
                           </button>
@@ -823,7 +845,7 @@ export default function PresetEditor({
                   </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-[7px]" role="group" aria-label="Tag colour">
+                <div className="flex flex-wrap items-center gap-[8px]" role="group" aria-label="Tag colour">
                   {TAG_OPTIONS.map((option) => {
                     const selected = currentTag === option.value;
                     return (
@@ -835,10 +857,10 @@ export default function PresetEditor({
                         aria-pressed={selected}
                         onClick={() => updateField("color_tag", option.value)}
                         className={cn(
-                          "size-[21px] rounded-full border transition-[transform,border-color,box-shadow] duration-[140ms] ease-[var(--ease-spring)] active:scale-90",
+                          "relative size-[24px] rounded-full border transition-[transform,border-color,box-shadow] duration-[140ms] ease-[var(--ease-out)] after:absolute after:-inset-1 after:content-[''] active:duration-0 active:scale-90",
                           selected
                             ? "scale-110 border-foreground ring-2 ring-primary ring-offset-2 ring-offset-surface"
-                            : "border-border hover:scale-105 hover:border-border-hover",
+                            : "border-border hover:scale-108 hover:border-border-hover",
                           !option.value && "border-dashed bg-surface-hover",
                         )}
                         style={option.value ? { backgroundColor: option.value } : undefined}
@@ -887,9 +909,9 @@ export default function PresetEditor({
             </div>
 
             {/* ══ RIGHT COLUMN: Parameters, RGB, DDC/CI, ICC, Programs & Shortcut ══ */}
-            <div className="flex min-w-0 flex-col gap-5">
-              {/* Colour parameters + RGB gains */}
-              <div className="flex flex-col gap-5 rounded-[10px] border border-border bg-surface p-5">
+            <div className="flex min-w-0 flex-col gap-6">
+              {/* Colour parameters + RGB gains (grouped by spacing + hairline divider, not nested boxes) */}
+              <div className="flex flex-col gap-5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="mono text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
                     COLOUR PARAMETERS
@@ -900,7 +922,7 @@ export default function PresetEditor({
                     onClick={() => setForm((prev) => resetSliderValues(prev))}
                     className="btn-3d inline-flex shrink-0 items-center gap-1.5 rounded-[7px] border border-border-hover bg-background px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground enabled:hover:border-white/22 enabled:hover:bg-surface-hover enabled:hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
                   >
-                    <RotateCcw className="size-3" strokeWidth={1.7} />
+                    <RotateCcw className="icon-wind-ccw size-3" strokeWidth={1.7} />
                     Reset sliders
                   </button>
                 </div>
@@ -974,8 +996,8 @@ export default function PresetEditor({
                   />
                 </div>
 
-                {/* RGB Channel Gains nested inset */}
-                <div className="flex flex-col gap-3 rounded-[8px] border border-border bg-background px-4 py-3.5">
+                {/* RGB Channel Gains inset well */}
+                <div className="flex flex-col gap-3 rounded-[8px] bg-background px-4 py-3.5">
                   <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] text-subtle-fg">
                     <span className="tracking-[0.06em] uppercase">RGB CHANNEL GAINS</span>
                     <span>Neutral 1.00 · per-channel multiplier</span>
@@ -1024,7 +1046,7 @@ export default function PresetEditor({
               <div
                 data-slot="ddcci-section"
                 className={cn(
-                  "flex flex-col gap-3.5 rounded-[10px] border bg-surface p-5 transition-colors",
+                  "flex flex-col gap-3 border-t pt-5 transition-colors",
                   form.hardware_brightness != null
                     ? "border-warning/40"
                     : "border-border",
@@ -1110,8 +1132,8 @@ export default function PresetEditor({
               </div>
 
               {/* ICC Profile dashed row */}
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-3 rounded-[10px] border border-dashed border-border-hover bg-surface px-4 py-3">
+              <div className="flex flex-col gap-1.5 border-t border-border pt-5">
+                <div className="flex items-center justify-between gap-3 rounded-[8px] border border-dashed border-border-hover bg-background px-4 py-3">
                   <div className="flex min-w-0 items-center gap-3">
                     <span className="flex size-8 shrink-0 items-center justify-center rounded-[7px] bg-background text-primary">
                       <Upload className="size-4" strokeWidth={1.7} />
@@ -1162,8 +1184,8 @@ export default function PresetEditor({
                 )}
               </div>
 
-              {/* Auto-apply programs + Global shortcut card */}
-              <div className="flex flex-col gap-4 rounded-[10px] border border-border bg-surface p-5">
+              {/* Auto-apply programs + Global shortcut */}
+              <div className="flex flex-col gap-4 border-t border-border pt-5">
                 <div className="flex items-center justify-between font-mono text-[10.5px]">
                   <span className="tracking-[0.06em] uppercase text-subtle-fg">
                     AUTO-APPLY PROGRAMS
@@ -1190,7 +1212,7 @@ export default function PresetEditor({
                               form.attached_programs.filter((p) => p !== program),
                             )
                           }
-                          className="inline-flex size-4 items-center justify-center rounded-[4px] text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none"
+                          className="relative inline-flex size-5 items-center justify-center rounded-[4px] text-muted-foreground transition-[color,background-color,transform] duration-[120ms] ease-[var(--ease-out)] after:absolute after:-inset-2 after:content-[''] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-90 focus-visible:text-foreground focus-visible:outline-none"
                         >
                           <X className="size-3" />
                         </button>
@@ -1243,7 +1265,7 @@ export default function PresetEditor({
                     className="btn-3d inline-flex size-9 shrink-0 items-center justify-center rounded-[7px] border border-border bg-background text-muted-foreground hover:border-white/22 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                   >
                     <RefreshCw
-                      className={cn("size-3.5", loadingPrograms && "animate-spin")}
+                      className={cn("icon-wind-ccw size-3.5", loadingPrograms && "animate-spin")}
                       strokeWidth={1.7}
                     />
                   </button>
@@ -1339,7 +1361,7 @@ export default function PresetEditor({
                       >
                         {recordingShortcut
                           ? "Press modifier + key (Esc to cancel)…"
-                          : form.shortcut || "None — click to record (e.g. Ctrl+Alt+F1)"}
+                          : form.shortcut || "None. Click to record (e.g. Ctrl+Alt+F1)"}
                       </span>
                     </button>
                     {form.shortcut && (
@@ -1448,25 +1470,24 @@ function PrecisionSliderField({
 
   const commitDraft = () => {
     setEditingNumber(false);
-    const parsed = Number(draft);
-    if (!Number.isFinite(parsed)) return;
+    // Postel's Law: accept %, °, decimal commas, whitespace, and clamp safely
+    const parsed = parseNumericInput(draft);
+    if (parsed === null) return;
     onChange(clampSliderValue(parsed, effectiveMin, effectiveMax, step));
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
         <Label className="font-display text-[12.5px] font-medium text-muted-foreground">
           {label}
         </Label>
         {editingNumber ? (
           <input
-            type="number"
+            type="text"
+            inputMode="decimal"
             aria-label={`${label} value`}
             autoFocus
-            step={step}
-            min={effectiveMin}
-            max={effectiveMax}
             value={draft}
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => setDraft(e.target.value)}
@@ -1481,7 +1502,7 @@ function PrecisionSliderField({
                 setEditingNumber(false);
               }
             }}
-            className="mono h-[24px] w-16 rounded-[5px] border border-primary bg-background px-2 text-right text-[11.5px] font-medium tabular-nums text-foreground focus:outline-none"
+            className="mono h-[26px] w-16 rounded-[5px] border border-primary bg-background px-2 text-right text-[11.5px] font-medium tabular-nums text-foreground focus:outline-none"
           />
         ) : (
           <button
@@ -1493,7 +1514,7 @@ function PrecisionSliderField({
             title="Click to type an exact value"
             aria-label={`Edit ${label} value (${display})`}
             className={cn(
-              "mono rounded-[5px] border bg-background px-2 py-1 text-[11.5px] font-medium leading-none tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "mono inline-flex min-h-[26px] min-w-[48px] items-center justify-end rounded-[5px] border bg-background px-2.5 py-1 text-[11.5px] font-medium leading-none tabular-nums transition-[background-color,border-color,color,transform] duration-[130ms] ease-[var(--ease-out)] hover:bg-surface-hover active:duration-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               pillColored ? PILL_MODIFIED_STYLE[tone] : "border-border text-foreground",
             )}
           >

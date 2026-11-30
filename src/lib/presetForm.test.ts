@@ -3,6 +3,7 @@ import {
   DEFAULT_PRESET_INPUT,
   applyCapturedState,
   clampSliderValue,
+  parseNumericInput,
   presetToFormValues,
   resetSliderValues,
   withClearedIcc,
@@ -123,5 +124,14 @@ describe("ICC clearing, capture & slider clamping", () => {
     expect(clampSliderValue(3.5, 0.3, 2.8, 0.05)).toBe(2.8);
     expect(clampSliderValue(-5, 0, 100, 1)).toBe(0);
     expect(clampSliderValue(1.126, 0.5, 1.5, 0.01)).toBe(1.13);
+  });
+
+  it("parses forgiving numeric inputs with units or decimal commas (Postel's Law)", () => {
+    expect(parseNumericInput("85%")).toBe(85);
+    expect(parseNumericInput("120°")).toBe(120);
+    expect(parseNumericInput(" 1,25 ")).toBe(1.25);
+    expect(parseNumericInput("+1.5x")).toBe(1.5);
+    expect(parseNumericInput("abc")).toBeNull();
+    expect(parseNumericInput("   ")).toBeNull();
   });
 });

@@ -40,6 +40,7 @@ playwright-report/
 .open-mem/
 .superpowers/
 .uizze/
+skills-lock.json
 opencode.json
 opencode.json.bak*
 .opencode/*.bak*
