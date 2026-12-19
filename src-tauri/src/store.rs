@@ -1134,6 +1134,20 @@ impl Store {
         Ok(())
     }
 
+    /// Clear all manual applied records. Returns the number removed and flushes once.
+    pub fn clear_all_applied(&mut self) -> Result<usize, StoreError> {
+        self.ensure_writable()?;
+        let previous = std::mem::take(&mut self.applied);
+        let removed = previous.len();
+        if removed > 0 {
+            if let Err(error) = self.flush_applied() {
+                self.applied = previous;
+                return Err(error);
+            }
+        }
+        Ok(removed)
+    }
+
     /// Return a copy of the applied map (edid_id -> preset_id).
     pub fn list_applied(&self) -> HashMap<String, String> {
         self.applied.clone()
@@ -1323,12 +1337,22 @@ pub fn delete_preset_cmd(
         .lock()
         .map_err(|e| e.to_string())?;
     // Capture affected displays before the delete cascades pins/applied.
-    let (removed, affected) = {
+    let (removed, mut affected) = {
         let mut store = state.0.lock().map_err(|e| e.to_string())?;
         let affected = store.monitors_using(&id);
         let removed = store.delete_preset(&id).map_err(|e| e.to_string())?;
         (removed, affected)
     };
+    for edid in crate::auto_apply_runtime::active_edids_for_preset(&app, &id) {
+        if !affected.contains(&edid) {
+            affected.push(edid);
+        }
+    }
+    for edid in crate::schedule::take_active_edids_for_preset(&app, &id) {
+        if !affected.contains(&edid) {
+            affected.push(edid);
+        }
+    }
 
     // Removing a preset restores every display that referenced it, with the
     // same backend path as `reset_monitor` (parity with explicit Reset).
@@ -2965,6 +2989,28 @@ mod tests {
         }]"#;
         let parsed: Vec<Preset> = serde_json::from_str(legacy_json).unwrap();
         assert_eq!(parsed[0].hardware_brightness, None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clear_all_applied_clears_applied_records_while_keeping_pins() {
+        let dir = test_store_dir_unique();
+        let mut store = test_store_at(dir.clone());
+        let p = store.create_preset(minimal_input()).unwrap();
+
+        store.pin_preset("EDID:1", &p.id).unwrap();
+        store.record_applied("EDID:1", &p.id).unwrap();
+        store.record_applied("EDID:2", &p.id).unwrap();
+
+        let removed = store.clear_all_applied().unwrap();
+        assert_eq!(removed, 2);
+        assert!(store.list_applied().is_empty());
+        assert_eq!(store.list_pins().get("EDID:1"), Some(&p.id));
+
+        let reopened = Store::new(dir.clone()).unwrap();
+        assert!(reopened.list_applied().is_empty());
+        assert_eq!(reopened.list_pins().get("EDID:1"), Some(&p.id));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

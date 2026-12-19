@@ -510,6 +510,17 @@ fn apply_color_with_backend(
     if !api.is_connected(target_edid) {
         return (ApplyResult::offline(), "offline");
     }
+    if crate::display_events::color_mode_for_edid(target_edid).hdr_active {
+        return (
+            ApplyResult {
+                icc_applied: false,
+                gamma_applied: false,
+                vibrance_applied: false,
+                error: Some("HDR is active on this display — switch to SDR to apply presets".into()),
+            },
+            "hdr",
+        );
+    }
 
     // Backend selection is delegated to the registry: the selected backend
     // (NVAPI, Intel, or GDI) owns the full driver-level pipeline for the display.
@@ -864,6 +875,7 @@ pub fn reset_all_monitors_cmd(
     let monitors = crate::monitor::list_monitors();
     for monitor in &monitors {
         crate::auto_apply_runtime::relinquish_manual(&app, &monitor.edid_id);
+        clear_preview_active(&monitor.edid_id);
     }
     let results = reset_all_connected(
         &mut |edid: &str| -> ApplyResult {
@@ -965,6 +977,34 @@ pub(crate) fn managed_icc_paths(profiles_dir: &std::path::Path) -> Vec<String> {
 }
 
 // ── Transient live hardware preview (editor) ────────────────────────────────
+
+static ACTIVE_PREVIEWS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::OnceLock::new();
+
+fn active_previews() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    ACTIVE_PREVIEWS.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
+}
+
+pub fn mark_preview_active(edid_id: &str) {
+    if let Ok(mut set) = active_previews().lock() {
+        set.insert(edid_id.to_string());
+    }
+}
+
+pub fn clear_preview_active(edid_id: &str) {
+    if let Ok(mut set) = active_previews().lock() {
+        set.retain(|existing| !crate::monitor::key_match(existing, edid_id));
+    }
+}
+
+pub fn take_active_preview_edids() -> Vec<String> {
+    let Ok(mut set) = active_previews().lock() else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = set.drain().collect();
+    out.sort();
+    out
+}
 
 /// Build an ephemeral `Preset` from editor slider inputs after range validation.
 /// Never touches ICC profiles or the persistent store.
@@ -1198,7 +1238,7 @@ pub fn apply_preset_cmd(
     };
 
     // Build the profiles directory path from the store's data_dir
-    let profiles_dir = crate::store::default_store_path().join("profiles");
+    let profiles_dir = store.data_dir().join("profiles");
     let profiles_dir_str = profiles_dir.to_string_lossy().to_string();
 
     // Release the store lock before the potentially long apply call
@@ -1207,6 +1247,7 @@ pub fn apply_preset_cmd(
     let api = RealColorApi;
     let nv = crate::nvapi::RealNvapi;
     crate::auto_apply_runtime::relinquish_manual(&app, &target_edid);
+    clear_preview_active(&target_edid);
     let mut outcome = apply_preset_detailed(&api, &nv, &preset, &target_edid, &profiles_dir_str);
 
     // Record applied state on success (reacquire store lock)
@@ -1315,7 +1356,11 @@ pub fn preview_preset_cmd(
     };
     let api = RealColorApi;
     let nv = crate::nvapi::RealNvapi;
-    preview_preset(&api, &nv, &input, &target_edid)
+    let outcome = preview_preset(&api, &nv, &input, &target_edid);
+    if outcome.result.error.is_none() || outcome.result.gamma_applied {
+        mark_preview_active(&target_edid);
+    }
+    outcome
 }
 
 #[tauri::command]
@@ -1334,6 +1379,7 @@ pub fn restore_preview_cmd(
             }
         }
     };
+    clear_preview_active(&target_edid);
     let active_preset = state.0.lock().ok().and_then(|store| {
         let pins = store.list_pins();
         let applied = store.list_applied();
@@ -1388,6 +1434,7 @@ pub fn reset_monitor_cmd(
         Vec::new()
     };
     crate::auto_apply_runtime::relinquish_manual(&app, &edid_id);
+    clear_preview_active(&edid_id);
     let api = RealColorApi;
     let nv = crate::nvapi::RealNvapi;
     let mut result = reset_monitor_with_icc(&api, &nv, &edid_id, &icc_paths);
@@ -1396,6 +1443,7 @@ pub fn reset_monitor_cmd(
         result.error = match state.0.lock() {
             Ok(mut store) => store
                 .clear_applied(&edid_id)
+                .and_then(|_| store.unpin_monitor(&edid_id))
                 .err()
                 .map(|e| format!("reset succeeded, but saving state failed: {e}")),
             Err(e) => Some(format!("reset succeeded, but store lock failed: {e}")),
@@ -2292,6 +2340,21 @@ mod tests {
             calls.iter().filter(|c| *c == "dissociate_icc").count(),
             2
         );
+    }
+
+    #[test]
+    fn preview_tracking_marks_clears_and_drains_edids() {
+        // Clear any prior state
+        let _ = take_active_preview_edids();
+
+        mark_preview_active("EDID:MON-B");
+        mark_preview_active("EDID:MON-A");
+        mark_preview_active("EDID:MON-A");
+        clear_preview_active("EDID:MON-B");
+
+        let remaining = take_active_preview_edids();
+        assert_eq!(remaining, vec!["EDID:MON-A".to_string()]);
+        assert!(take_active_preview_edids().is_empty());
     }
 }
 

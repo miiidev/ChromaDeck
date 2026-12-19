@@ -66,6 +66,22 @@ pub fn take_active_edids(app: &AppHandle) -> Vec<String> {
         .collect()
 }
 
+/// Return all monitor EDIDs currently auto-applied with `preset_id`.
+pub fn active_edids_for_preset(app: &AppHandle, preset_id: &str) -> Vec<String> {
+    let Some(state) = app.try_state::<AutoState>() else {
+        return Vec::new();
+    };
+    let Ok(runtime) = state.runtime.lock() else {
+        return Vec::new();
+    };
+    runtime
+        .active
+        .values()
+        .filter(|a| a.preset_id == preset_id)
+        .map(|a| a.edid_id.clone())
+        .collect()
+}
+
 /// Emitted for every applied / reverted / skipped / errored / cleared change.
 pub const OUTCOME_EVENT: &str = "auto-apply://outcome";
 /// Emitted when the master switch changes (footer toggle ↔ tray checkbox).
@@ -275,7 +291,7 @@ fn tick(app: &AppHandle) {
     let Ok(_operation) = DISPLAY_OPERATION.lock() else {
         return;
     };
-    let (enabled, presets, pins, applied) = {
+    let (enabled, presets, pins, applied, profiles_dir) = {
         let store_state = match app.try_state::<AppStore>() {
             Some(s) => s,
             None => return,
@@ -288,6 +304,7 @@ fn tick(app: &AppHandle) {
             store.list_presets(),
             store.list_pins(),
             store.list_applied(),
+            store.data_dir().join("profiles").to_string_lossy().into_owned(),
         )
     };
 
@@ -438,12 +455,14 @@ fn tick(app: &AppHandle) {
                 let Some(preset) = presets.iter().find(|p| p.id == preset_id) else {
                     continue;
                 };
-                let result = crate::color::apply_color(
+                let result = crate::color::apply_preset_detailed(
                     &crate::color::RealColorApi,
                     &crate::nvapi::RealNvapi,
                     preset,
                     &edid_id,
-                );
+                    &profiles_dir,
+                )
+                .result;
                 if let Some(error) = result.error {
                     log(
                         app,

@@ -25,7 +25,7 @@ interface Props {
   initialEdid?: string | null;
   onClose: () => void;
   onClosed?: () => void;
-  onApplied: (info: { presetId: string; edid: string } | null) => void;
+  onApplied: (info: { presetId: string; edid: string; edids?: string[] } | null) => void;
 }
 
 const lastTargetByPreset = new Map<string, string>();
@@ -177,7 +177,11 @@ export default function ApplyDialog({
     if (succeeded === targets.length && targets.length > 0) {
       lastTargetByPreset.set(preset.id, targets[0].edid_id);
       rememberTarget(preset.id, targets[0].edid_id);
-      onApplied({ presetId: preset.id, edid: targets[0].edid_id });
+      onApplied({
+        presetId: preset.id,
+        edid: targets[0].edid_id,
+        edids: targets.map((t) => t.edid_id),
+      });
       requestClose(true);
       return;
     }
@@ -229,7 +233,7 @@ export default function ApplyDialog({
           <DialogDescription className="font-body text-[13px] text-muted-foreground">
             {applyAll
               ? `Applies to all ${connectedCount} connected display${connectedCount === 1 ? "" : "s"}.`
-              : "Choose a target display. Capabilities resolve per GPU backend."}
+              : "Choose a target display."}
           </DialogDescription>
         </DialogHeader>
 
@@ -251,7 +255,7 @@ export default function ApplyDialog({
             const isSelected = applyAll ? m.connected : m.edid_id === selectedEdid;
             const isPinnedHere = valueFor(pins, m.edid_id) === preset.id;
             const backend = backends[m.edid_id];
-            const status = isPinnedHere ? "PINNED" : m.connected ? "READY" : "OFFLINE";
+            const status = isPinnedHere ? "LOCKED" : m.connected ? "READY" : "OFFLINE";
             const serial = m.serial || m.edid_id;
             const subline = m.connected
               ? backend?.status === "ready"
@@ -290,7 +294,7 @@ export default function ApplyDialog({
                 <span
                   className={cn(
                     "mono inline-flex shrink-0 items-center rounded-[5px] border px-2 py-[3px] text-[10.5px] font-medium leading-none uppercase",
-                    status === "PINNED"
+                    status === "LOCKED"
                       ? "border-warning-border bg-warning-subtle text-warning"
                       : status === "READY"
                         ? "border-primary/35 bg-primary/14 text-primary"
@@ -401,7 +405,7 @@ export default function ApplyDialog({
           </label>
           <label
             className="flex cursor-pointer items-center gap-2.5 select-none"
-            title="Keep this preset enforced: ChromaDeck restores it if a game, HDR toggle or driver update changes it"
+            title="Lock this preset on the display and pause Auto-apply and Schedules"
           >
             <Checkbox
               checked={pinToggle}
@@ -413,7 +417,7 @@ export default function ApplyDialog({
               <CheckboxIndicator />
             </Checkbox>
             <span className="font-display text-[13px] font-medium text-muted-foreground">
-              Pin (enforce automatically)
+              Lock monitor after applying (pause automation)
             </span>
           </label>
         </div>

@@ -44,7 +44,7 @@ export default function DeletePresetDialog({
   const details = [
     category ? `Category: ${category}` : null,
     preset.icc_hash ? "ICC profile attached" : null,
-    pinnedTo ? `Pinned to ${pinnedTo}` : null,
+    pinnedTo ? `Locked on ${pinnedTo}` : null,
     inUse ? "Currently applied" : null,
     preset.shortcut ? `Shortcut ${preset.shortcut}` : null,
   ].filter(Boolean);

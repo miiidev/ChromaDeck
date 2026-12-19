@@ -18,18 +18,21 @@ import {
   setAutoApplyEnabled,
   listAutoApplied,
   exportDiagnostics,
+  exportPresets,
+  importPresets,
   checkForUpdate,
   downloadAndInstallUpdate,
   type AutoApplyEvent,
   type HotkeyEvent,
 } from "./lib/tauri";
+import { formatImportSummary } from "./lib/schedule";
 import { version as appVersion } from "../package.json";
 import type { Monitor, Preset, EnforceEvent, ScheduleOutcomeEvent, ScheduleRule } from "./lib/types";
 import { applyAutoEvent, type AutoMap } from "./lib/autoApplyState";
 import { updateStateReducer, initialUpdateState } from "./lib/autoUpdateState";
 import { mergeMonitors } from "./lib/monitorMerge";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
-import { save } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { replayEntrance } from "./lib/motion";
@@ -42,11 +45,11 @@ import PresetEditor from "./components/PresetEditor";
 import ScheduleDialog from "./components/ScheduleDialog";
 import UpdateCheckButton from "./components/updater/UpdateCheckButton";
 import UpdateDialog from "./components/updater/UpdateDialog";
-import { DragAndDropProvider } from "./components/DragAndDropContext";
+import { DragAndDropProvider, useDragAndDrop } from "./components/DragAndDropContext";
 import DragGhost from "./components/DragGhost";
 import UndoToast from "./components/UndoToast";
 import { HardwareToggle } from "@/components/ui/hardware-toggle";
-import { Check, Clock, FileDown, RefreshCw } from "lucide-react";
+import { Check, Download, FileDown, RefreshCw, Settings, SlidersHorizontal, Upload } from "lucide-react";
 import { cn } from "cn";
 
 // ── Update suppression ─────────────────────────────────────────────────────
@@ -144,6 +147,183 @@ function AutoApplyToggle({ on, onChange }: { on: boolean; onChange: (next: boole
   );
 }
 
+function SettingsMenu({
+  appVersion,
+  presetsCount,
+  reapplying,
+  reapplyDone,
+  onReapply,
+  exportingDiagnostics,
+  diagnosticsDone,
+  onExportDiagnostics,
+  checkingUpdate,
+  onCheckUpdate,
+  onImportBundle,
+  onExportLibrary,
+  bundleBusy,
+}: {
+  appVersion: string;
+  presetsCount: number;
+  reapplying: boolean;
+  reapplyDone: boolean;
+  onReapply: () => Promise<void>;
+  exportingDiagnostics: boolean;
+  diagnosticsDone: boolean;
+  onExportDiagnostics: () => Promise<void>;
+  checkingUpdate: boolean;
+  onCheckUpdate: () => Promise<void>;
+  onImportBundle: () => Promise<void>;
+  onExportLibrary: () => Promise<void>;
+  bundleBusy: boolean;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
+
+  const itemClass =
+    "flex w-full items-center justify-between gap-3 rounded-[6px] px-2.5 py-2 text-left font-display text-[13px] font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-45";
+
+  return (
+    <div ref={menuRef} className="relative">
+      <button
+        type="button"
+        data-slot="button"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        aria-label="Settings and utilities"
+        title="Settings & utilities"
+        onClick={() => setMenuOpen((v) => !v)}
+        className={cn(
+          "btn-3d inline-flex size-[36px] shrink-0 items-center justify-center rounded-[8px] border bg-surface text-muted-foreground transition-colors hover:border-white/22 hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
+          menuOpen ? "border-primary-border text-foreground" : "border-border-hover",
+        )}
+      >
+        <Settings className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+      </button>
+
+      {menuOpen && (
+        <div
+          role="menu"
+          aria-label="Settings and utilities"
+          className="enter-slide-down absolute top-[calc(100%+8px)] right-0 z-50 flex w-[300px] flex-col gap-1.5 rounded-[10px] border border-border-hover bg-surface-raised p-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.6)]"
+        >
+          <div className="flex items-center justify-between rounded-[6px] px-2.5 py-1.5">
+            <span className="font-display text-[13px] font-medium text-foreground">
+              Launch at Windows sign-in
+            </span>
+            <AutostartToggle />
+          </div>
+
+          <div className="my-0.5 h-px bg-border" />
+
+          <button
+            type="button"
+            role="menuitem"
+            disabled={bundleBusy}
+            onClick={() => {
+              setMenuOpen(false);
+              void onImportBundle();
+            }}
+            className={itemClass}
+          >
+            <span className="inline-flex items-center gap-2">
+              <Upload className="size-3.5 text-muted-foreground" strokeWidth={1.7} />
+              Import preset bundle
+            </span>
+            <span className="mono text-[10.5px] text-subtle-fg">.chromadeck.json</span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            disabled={bundleBusy || presetsCount === 0}
+            onClick={() => {
+              setMenuOpen(false);
+              void onExportLibrary();
+            }}
+            className={itemClass}
+          >
+            <span className="inline-flex items-center gap-2">
+              <Download className="size-3.5 text-muted-foreground" strokeWidth={1.7} />
+              Export preset library
+            </span>
+            <span className="mono text-[10.5px] text-subtle-fg">
+              {presetsCount} preset{presetsCount === 1 ? "" : "s"}
+            </span>
+          </button>
+
+          <div className="my-0.5 h-px bg-border" />
+
+          <button
+            type="button"
+            role="menuitem"
+            disabled={reapplying}
+            onClick={() => void onReapply()}
+            className={itemClass}
+          >
+            <span className="inline-flex items-center gap-2">
+              {reapplyDone ? (
+                <Check className="size-3.5 text-primary" strokeWidth={2.2} />
+              ) : (
+                <RefreshCw
+                  className={cn("size-3.5 text-muted-foreground", reapplying && "animate-spin")}
+                  strokeWidth={1.7}
+                />
+              )}
+              {reapplying ? "Reapplying…" : reapplyDone ? "Reapplied" : "Force reapply all monitors"}
+            </span>
+            <span className="mono text-[10.5px] text-subtle-fg">Troubleshoot</span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            disabled={exportingDiagnostics}
+            onClick={() => void onExportDiagnostics()}
+            className={itemClass}
+          >
+            <span className="inline-flex items-center gap-2">
+              {diagnosticsDone ? (
+                <Check className="size-3.5 text-primary" strokeWidth={2.2} />
+              ) : (
+                <FileDown className="size-3.5 text-muted-foreground" strokeWidth={1.7} />
+              )}
+              {exportingDiagnostics
+                ? "Exporting…"
+                : diagnosticsDone
+                  ? "Exported"
+                  : "Export diagnostics report"}
+            </span>
+            <span className="mono text-[10.5px] text-subtle-fg">.log</span>
+          </button>
+
+          <div className="flex items-center justify-between gap-2 rounded-[6px] px-2.5 py-1.5">
+            <span className="mono text-[11px] text-subtle-fg">ChromaDeck v{appVersion}</span>
+            <UpdateCheckButton checking={checkingUpdate} onCheck={onCheckUpdate} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function App() {
   const [monitors, setMonitors] = useState<Monitor[]>([]);
   const [presets, setPresets] = useState<Preset[]>([]);
@@ -178,6 +358,7 @@ function App() {
   const [diagnosticsDone, setDiagnosticsDone] = useState(false);
   const [reapplying, setReapplying] = useState(false);
   const [reapplyDone, setReapplyDone] = useState(false);
+  const [bundleBusy, setBundleBusy] = useState(false);
   const [presetUsage, setPresetUsage] = useState<PresetUsageMap>(() => loadPresetUsage());
   const [liveAnnouncement, setLiveAnnouncement] = useState("");
   const confirmTimersRef = useRef<number[]>([]);
@@ -380,7 +561,7 @@ function App() {
             : `Reverted ${payload.monitor_name}`,
         );
       } else if (payload.kind === "skipped") {
-        showAutoMsg(`Auto-apply skipped: ${payload.error ?? "monitor is pinned"}`);
+        showAutoMsg(`Auto-apply skipped: ${payload.error ?? "monitor is locked"}`);
       } else if (payload.kind === "error") {
         showAutoMsg(`Auto-apply failed: ${payload.error ?? "unknown error"}`);
       }
@@ -601,6 +782,79 @@ function App() {
     }
   };
 
+  const handleImportBundle = async () => {
+    if (bundleBusy) return;
+    setBundleBusy(true);
+    try {
+      const selected = isTauri()
+        ? await open({
+            title: "Import ChromaDeck Preset Bundle",
+            multiple: false,
+            filters: [{ name: "ChromaDeck Bundle", extensions: ["chromadeck.json", "json"] }],
+          })
+        : "demo-bundle.chromadeck.json";
+      const srcPath = typeof selected === "string" ? selected : null;
+      if (!srcPath) return;
+      const summary = await importPresets(srcPath);
+      showReapplyMsg(formatImportSummary(summary));
+      void fetchData(true);
+    } catch (err) {
+      showReapplyMsg(`Import failed: ${String(err)}`);
+    } finally {
+      setBundleBusy(false);
+    }
+  };
+
+  const handleExportLibrary = async () => {
+    if (bundleBusy || presets.length === 0) return;
+    setBundleBusy(true);
+    try {
+      const defaultFile = "chromadeck-presets.chromadeck.json";
+      const destPath = isTauri()
+        ? await save({
+            title: "Export ChromaDeck Preset Library",
+            defaultPath: defaultFile,
+            filters: [{ name: "ChromaDeck Bundle", extensions: ["chromadeck.json", "json"] }],
+          })
+        : defaultFile;
+      if (!destPath) return;
+      const summary = await exportPresets(null, destPath);
+      showReapplyMsg(
+        `Exported ${summary.exported_count} preset${summary.exported_count === 1 ? "" : "s"}${summary.icc_count > 0 ? ` · ${summary.icc_count} ICC` : ""}`,
+      );
+    } catch (err) {
+      showReapplyMsg(`Export failed: ${String(err)}`);
+    } finally {
+      setBundleBusy(false);
+    }
+  };
+
+  const handleReapplyAll = async () => {
+    if (reapplying) return;
+    setReapplying(true);
+    try {
+      const events: EnforceEvent[] = await reapplyNow();
+      setLastReapply({
+        errors: events.filter((e) => e.error).length,
+        total: events.length,
+      });
+      setHealthTick((tick) => tick + 1);
+      const applied = events.filter((e) => e.applied).length;
+      const firstErr = events.find((e) => e.error)?.error;
+      if (!firstErr) flashConfirm(setReapplyDone);
+      showReapplyMsg(
+        firstErr
+          ? `Reapply: ${firstErr}`
+          : `Reapplied ${applied}/${events.length} monitors · 0 errors`,
+      );
+    } catch (err) {
+      showReapplyMsg(`Reapply failed: ${String(err)}`);
+    } finally {
+      setReapplying(false);
+    }
+    void fetchData(true);
+  };
+
   function LogoMark() {
     return (
       <img
@@ -648,90 +902,44 @@ function App() {
 
         <div className="flex shrink-0 items-center gap-3">
           <AutoApplyToggle on={autoEnabled} onChange={setAutoEnabled} />
-          <AutostartToggle />
-          <span className="h-5 w-px shrink-0 bg-border-hover" aria-hidden="true" />
-          <button
-            type="button"
-            data-slot="button"
-            onClick={() => setScheduleDialogOpen(true)}
-            title="Configure time-of-day display schedules"
-            aria-label="Open display schedules"
-            className="btn-3d inline-flex h-[36px] shrink-0 items-center justify-center gap-2 rounded-[8px] border border-border-hover bg-surface px-3.5 font-display text-[13px] font-medium text-foreground whitespace-nowrap hover:border-white/22 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-          >
-            <Clock className="icon-tick-tilt size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.7} aria-hidden="true" />
-            <span className="btn-label">Schedules</span>
-            {schedules.filter((s) => s.enabled).length > 0 && (
-              <span className="rounded-full bg-primary-subtle px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-none text-primary">
-                {schedules.filter((s) => s.enabled).length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            data-slot="button"
-            disabled={reapplying}
-            onClick={async () => {
-              if (reapplying) return;
-              setReapplying(true);
-              try {
-                const events: EnforceEvent[] = await reapplyNow();
-                setLastReapply({
-                  errors: events.filter((e) => e.error).length,
-                  total: events.length,
-                });
-                setHealthTick((tick) => tick + 1);
-                const applied = events.filter((e) => e.applied).length;
-                const firstErr = events.find((e) => e.error)?.error;
-                if (!firstErr) flashConfirm(setReapplyDone);
-                showReapplyMsg(
-                  firstErr
-                    ? `Reapply: ${firstErr}`
-                    : `Reapplied ${applied}/${events.length} monitors · 0 errors`,
-                );
-              } catch (err) {
-                showReapplyMsg(`Reapply failed: ${String(err)}`);
-              } finally {
-                setReapplying(false);
-              }
-              fetchData();
-            }}
-            className="btn-3d inline-flex h-[36px] shrink-0 items-center justify-center gap-2 rounded-[8px] border border-border-hover bg-surface-raised px-3.5 font-display text-[13px] font-semibold text-foreground whitespace-nowrap hover:border-white/22 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-70"
-            title="Re-run enforcement now"
-          >
-            {reapplyDone ? (
-              <Check className="icon-morph-in size-3.5 shrink-0 text-primary" strokeWidth={2.2} aria-hidden="true" />
-            ) : (
-              <RefreshCw
-                className={cn("icon-wind-ccw size-3.5 shrink-0 text-primary", reapplying && "animate-spin")}
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-            )}
-            <span className="btn-label">
-              {reapplying ? "Reapplying…" : reapplyDone ? "Reapplied" : "Reapply"}
-            </span>
-          </button>
-          <button
-            type="button"
-            data-slot="button"
-            onClick={() => void handleExportDiagnostics()}
-            disabled={exportingDiagnostics}
-            title="Export redacted hardware and log diagnostics report"
-            aria-label="Export diagnostics report"
-            className="btn-3d inline-flex h-[36px] shrink-0 items-center justify-center gap-2 rounded-[8px] border border-border bg-surface px-3.5 font-mono text-[12px] text-muted-foreground whitespace-nowrap hover:border-white/22 hover:bg-surface-hover hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
-          >
-            {diagnosticsDone ? (
-              <Check className="icon-morph-in size-3.5 shrink-0 text-primary" strokeWidth={2.2} aria-hidden="true" />
-            ) : (
-              <FileDown className="icon-nudge-down size-3.5 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-            )}
-            <span className="hidden btn-label min-[1160px]:inline">
-              {exportingDiagnostics ? "Exporting…" : diagnosticsDone ? "Exported" : "Diagnostics"}
-            </span>
-          </button>
-          <UpdateCheckButton
-            checking={updateState.status === "checking"}
-            onCheck={handleCheckUpdate}
+          {(() => {
+            const automationCount =
+              schedules.filter((s) => s.enabled).length +
+              presets.filter((p) => (p.attached_programs?.length ?? 0) > 0).length +
+              presets.filter((p) => Boolean(p.shortcut)).length;
+            return (
+              <button
+                type="button"
+                data-slot="button"
+                onClick={() => setScheduleDialogOpen(true)}
+                title="Manage app rules, time schedules, and global hotkeys"
+                aria-label="Open automation hub"
+                className="btn-3d inline-flex h-[36px] shrink-0 items-center justify-center gap-2 rounded-[8px] border border-border-hover bg-surface px-3.5 font-display text-[13px] font-medium text-foreground whitespace-nowrap hover:border-white/22 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+              >
+                <SlidersHorizontal className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.7} aria-hidden="true" />
+                <span className="btn-label">Automation</span>
+                {automationCount > 0 && (
+                  <span className="rounded-full bg-primary-subtle px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-none text-primary">
+                    {automationCount}
+                  </span>
+                )}
+              </button>
+            );
+          })()}
+          <SettingsMenu
+            appVersion={appVersion}
+            presetsCount={presets.length}
+            reapplying={reapplying}
+            reapplyDone={reapplyDone}
+            onReapply={handleReapplyAll}
+            exportingDiagnostics={exportingDiagnostics}
+            diagnosticsDone={diagnosticsDone}
+            onExportDiagnostics={handleExportDiagnostics}
+            checkingUpdate={updateState.status === "checking"}
+            onCheckUpdate={handleCheckUpdate}
+            onImportBundle={handleImportBundle}
+            onExportLibrary={handleExportLibrary}
+            bundleBusy={bundleBusy}
           />
         </div>
       </header>
@@ -764,10 +972,11 @@ function App() {
             setAppliedMap={setAppliedMap}
             onRefresh={fetchData}
             onPinChange={fetchData}
+            onEditPreset={handleEdit}
           />
         </div>
         <div className="flex min-h-0 min-w-0 flex-1 bg-background">
-          <MonitorList
+          <SingleClickLibraryBridge
             monitors={monitors}
             presets={presets}
             loading={loading}
@@ -784,7 +993,10 @@ function App() {
             onPresetDeleted={(id) => handleBatchDeleted([id])}
             lastAddedId={lastAddedId}
             onStatusMessage={showReapplyMsg}
-            onApply={(preset) => { setApplyTargetEdid(null); setApplyingPreset(preset); }}
+            onOpenApplyDialog={(preset) => {
+              setApplyTargetEdid(null);
+              setApplyingPreset(preset);
+            }}
           />
         </div>
       </div>
@@ -797,6 +1009,7 @@ function App() {
       >
         <div className="flex min-w-0 items-center gap-2.5">
           {(() => {
+            const connectedCount = monitors.filter((m) => m.connected).length;
             const errors = lastReapply?.errors ?? 0;
             const healthKey: "loading" | "ok" | "error" | "empty" = loading
               ? "loading"
@@ -815,10 +1028,10 @@ function App() {
                   }
                 : healthKey === "ok"
                   ? {
-                      label: "Enforcement OK",
-                      short: "ENFORCEMENT OK",
+                      label: "All monitors active",
+                      short: `${connectedCount} OF ${monitors.length} MONITOR${monitors.length !== 1 ? "S" : ""} CONNECTED`,
                       dotTone: "bg-primary",
-                      textTone: "text-primary",
+                      textTone: "text-muted-foreground",
                     }
                   : healthKey === "loading"
                     ? {
@@ -833,10 +1046,12 @@ function App() {
                         dotTone: "bg-subtle-fg",
                         textTone: "text-subtle-fg",
                       };
-            const connectedCount = monitors.filter((m) => m.connected).length;
+            const activeCount = monitors.filter(
+              (m) => m.connected && (appliedMap[m.edid_id] || pins[m.edid_id] || autoMap[m.edid_id]),
+            ).length;
             const summaryText = loading
               ? "LOADING…"
-              : `${presets.length} PRESET${presets.length !== 1 ? "S" : ""} · ${connectedCount} OF ${monitors.length} MONITOR${monitors.length !== 1 ? "S" : ""} CONNECTED · ${Object.keys(pins).length} PINNED`;
+              : `${activeCount} ACTIVE · ${Object.keys(pins).length} LOCKED · ${presets.length} PRESET${presets.length !== 1 ? "S" : ""}`;
             return (
               <>
                 <span
@@ -882,10 +1097,11 @@ function App() {
 
       {/* ── Apply dialog ──────────────────────────────────────────────── */}
       {applyingPreset && (
-        <ApplyDialog
+        <ApplyDialogBridge
           preset={applyingPreset}
           monitors={monitors}
           pins={pins}
+          appliedMap={appliedMap}
           initialEdid={applyTargetEdid}
           onClose={handleDialogCloseRequest}
           onClosed={() => {
@@ -894,14 +1110,23 @@ function App() {
           }}
           onApplied={(info) => {
             if (info) {
-              setAppliedMap((prev) => ({ ...prev, [info.edid]: info.presetId }));
+              const targetEdids = info.edids ?? [info.edid];
+              setAppliedMap((prev) => {
+                const next = { ...prev };
+                for (const edid of targetEdids) next[edid] = info.presetId;
+                return next;
+              });
               setPresetUsage(recordPresetUsage(info.presetId));
               const presetName = presets.find((p) => p.id === info.presetId)?.name ?? "Preset";
               const mon = monitors.find((m) => m.edid_id === info.edid);
               const monName = mon?.alias || mon?.model || "monitor";
-              announce(`Applied ${presetName} to ${monName}`);
+              announce(
+                targetEdids.length > 1
+                  ? `Applied ${presetName} to ${targetEdids.length} monitors`
+                  : `Applied ${presetName} to ${monName}`,
+              );
             }
-            fetchData();
+            fetchData(true);
           }}
         />
       )}
@@ -918,12 +1143,17 @@ function App() {
         />
       )}
 
-      {/* ── Schedule dialog ────────────────────────────────────────────── */}
+      {/* ── Schedule dialog (Unified Automation Hub) ───────────────────── */}
       {scheduleDialogOpen && (
         <ScheduleDialog
           open={scheduleDialogOpen}
           monitors={monitors}
           presets={presets}
+          pins={pins}
+          onEditPreset={(preset) => {
+            setScheduleDialogOpen(false);
+            handleEdit(preset);
+          }}
           onClose={() => setScheduleDialogOpen(false)}
           onSaved={(saved) => {
             setSchedules(saved);
@@ -976,6 +1206,53 @@ function App() {
       )}
     </main>
     </DragAndDropProvider>
+  );
+}
+
+function SingleClickLibraryBridge({
+  monitors,
+  onOpenApplyDialog,
+  ...rest
+}: Omit<React.ComponentProps<typeof MonitorList>, "onApply" | "monitors"> & {
+  monitors: Monitor[];
+  onOpenApplyDialog: (preset: Preset) => void;
+}) {
+  const { applyWithUndo } = useDragAndDrop();
+
+  const handleApply = (preset: Preset) => {
+    const connected = monitors.filter((m) => m.connected);
+    if (connected.length === 1) {
+      void applyWithUndo([connected[0].edid_id], preset);
+      return;
+    }
+    onOpenApplyDialog(preset);
+  };
+
+  return <MonitorList monitors={monitors} {...rest} onApply={handleApply} />;
+}
+
+function ApplyDialogBridge({
+  appliedMap,
+  onApplied,
+  ...rest
+}: Omit<React.ComponentProps<typeof ApplyDialog>, "onApplied"> & {
+  appliedMap: Record<string, string>;
+  onApplied: (info: { presetId: string; edid: string; edids?: string[] } | null) => void;
+}) {
+  const { recordUndo } = useDragAndDrop();
+  return (
+    <ApplyDialog
+      {...rest}
+      onApplied={(info) => {
+        if (info) {
+          const edids = info.edids ?? [info.edid];
+          const previous: Record<string, string | undefined> = {};
+          for (const edid of edids) previous[edid] = appliedMap[edid];
+          recordUndo(rest.preset, edids, previous);
+        }
+        onApplied(info);
+      }}
+    />
   );
 }
 

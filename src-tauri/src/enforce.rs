@@ -31,6 +31,10 @@ pub trait StateReader {
     fn amd_drifted(&self, _edid_id: &str, _preset: &crate::store::Preset) -> bool {
         false
     }
+    /// Whether Windows HDR is currently active on this display.
+    fn is_hdr(&self, _edid_id: &str) -> bool {
+        false
+    }
 }
 
 pub struct RealStateReader;
@@ -72,6 +76,10 @@ impl StateReader for RealStateReader {
     fn amd_drifted(&self, edid_id: &str, preset: &crate::store::Preset) -> bool {
         crate::backend::amd::is_drifted_live(edid_id, preset)
     }
+
+    fn is_hdr(&self, edid_id: &str) -> bool {
+        crate::display_events::color_mode_for_edid(edid_id).hdr_active
+    }
 }
 
 /// Pure drift-check + conditional apply over snapshots.  `force` reapplies
@@ -91,6 +99,15 @@ pub fn check_once(
             None => continue, // stale pin (preset gone without cascade): skip
         };
         if !api.is_connected(edid_id) {
+            events.push(EnforceEvent {
+                edid_id: edid_id.clone(),
+                preset_id: preset_id.clone(),
+                applied: false,
+                error: None,
+            });
+            continue;
+        }
+        if !force && reader.is_hdr(edid_id) {
             events.push(EnforceEvent {
                 edid_id: edid_id.clone(),
                 preset_id: preset_id.clone(),
@@ -659,49 +676,80 @@ pub fn shutdown_targets(
     targets
 }
 
-/// Tray-quit entry point. Restores every connected ChromaDeck-controlled
-/// display (pinned, applied, and active auto-applied) back to system defaults
-/// (including neutral NVCP registry persistence so presets do not survive a
-/// reboot), while keeping saved pins/applied on disk for next launch.
-/// Safe when a display disconnects mid-shutdown.
+static SHUTDOWN_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tray-quit / app-exit / OS-shutdown entry point. Restores every connected
+/// ChromaDeck-controlled display (pinned, applied, active auto-applied,
+/// scheduled, and live-previewed) back to system defaults (including neutral
+/// NVCP registry persistence and ChromaDeck-managed ICC dissociation so presets
+/// do not survive a quit or reboot), restores any modified DDC/CI backlight,
+/// and clears unpinned `applied.json` records while keeping `pins.json` intact
+/// for next launch. Safe and idempotent across multiple exit hooks.
 pub fn shutdown_sweep(app: &tauri::AppHandle) {
     use tauri::Manager;
+    if SHUTDOWN_DONE.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
     let _operation = crate::auto_apply_runtime::DISPLAY_OPERATION
         .lock()
         .unwrap_or_else(|e| e.into_inner());
     let state = match app.try_state::<crate::store::AppStore>() {
         Some(s) => s,
-        None => return,
+        None => {
+            crate::ddcci::restore_all_hardware_brightness();
+            return;
+        }
     };
-    let (pins, applied) = match state.0.lock() {
-        Ok(store) => (store.list_pins(), store.list_applied()),
-        Err(_) => return,
+    let (pins, applied, data_dir) = match state.0.lock() {
+        Ok(store) => (
+            store.list_pins(),
+            store.list_applied(),
+            store.data_dir().to_path_buf(),
+        ),
+        Err(_) => {
+            crate::ddcci::restore_all_hardware_brightness();
+            return;
+        }
     };
     let mut auto_edids = crate::auto_apply_runtime::take_active_edids(app);
     auto_edids.extend(crate::schedule::active_edids(app));
+    auto_edids.extend(crate::color::take_active_preview_edids());
     let targets = shutdown_targets(&pins, &applied, &auto_edids);
-    if targets.is_empty() {
-        return;
+
+    if !targets.is_empty() {
+        let selector = crate::backend::BackendRegistry::new();
+        let api = crate::color::RealColorApi;
+        let nv = crate::nvapi::RealNvapi;
+        let outcomes = run_exit(
+            ExitPolicy::Restore,
+            &selector,
+            &api,
+            &nv,
+            &targets,
+            &|edid_id| crate::color::ColorApi::is_connected(&api, edid_id),
+        );
+        let icc_paths = crate::color::managed_icc_paths(&data_dir.join("profiles"));
+        if !icc_paths.is_empty() {
+            for (edid_id, _) in &targets {
+                if crate::color::ColorApi::is_connected(&api, edid_id) {
+                    for path in &icc_paths {
+                        let _ = crate::color::ColorApi::dissociate_icc(&api, edid_id, path);
+                    }
+                }
+            }
+        }
+        for outcome in outcomes {
+            eprintln!(
+                "ChromaDeck exit: {} [{}] {}",
+                outcome.edid_id, outcome.backend, outcome.detail
+            );
+        }
     }
 
-    let selector = crate::backend::BackendRegistry::new();
-    let api = crate::color::RealColorApi;
-    let nv = crate::nvapi::RealNvapi;
-    let outcomes = run_exit(
-        ExitPolicy::Restore,
-        &selector,
-        &api,
-        &nv,
-        &targets,
-        &|edid_id| crate::color::ColorApi::is_connected(&api, edid_id),
-    );
     crate::ddcci::restore_all_hardware_brightness();
-    for outcome in outcomes {
-        eprintln!(
-            "ChromaDeck exit: {} [{}] {}",
-            outcome.edid_id, outcome.backend, outcome.detail
-        );
-    }
+    if let Ok(mut store) = state.0.lock() {
+        let _ = store.clear_all_applied();
+    };
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────
@@ -720,6 +768,7 @@ mod tests {
         pub nvcp_registry: Option<(f64, f64, f64)>,
         pub engine: crate::color::GammaEngine,
         pub is_intel: bool,
+        pub is_hdr: bool,
     }
 
     impl MockStateReader {
@@ -732,6 +781,7 @@ mod tests {
                 nvcp_registry: None,
                 engine: crate::color::GammaEngine::Gdi,
                 is_intel: false,
+                is_hdr: false,
             }
         }
     }
@@ -767,6 +817,10 @@ mod tests {
 
         fn is_intel(&self, _edid_id: &str) -> bool {
             self.is_intel
+        }
+
+        fn is_hdr(&self, _edid_id: &str) -> bool {
+            self.is_hdr
         }
     }
 
@@ -852,6 +906,7 @@ mod tests {
             nvcp_registry: None,
             engine: crate::color::GammaEngine::Gdi,
             is_intel: false,
+            is_hdr: false,
         };
 
         let events = check_once(&color, &nv, &reader, &pins, &[preset], false);
@@ -914,6 +969,7 @@ mod tests {
             nvcp_registry: None,
             engine: crate::color::GammaEngine::Gdi,
             is_intel: false,
+            is_hdr: false,
         };
 
         let events = check_once(&color, &nv, &reader, &pins, &[preset], false);
@@ -997,6 +1053,7 @@ mod tests {
             nvcp_registry: None,
             engine: crate::color::GammaEngine::Gdi,
             is_intel: false,
+            is_hdr: false,
         };
 
         // force = true
@@ -1035,6 +1092,7 @@ mod tests {
             nvcp_registry: Some((100.0, 100.0, 100.0)), // matches ui_to_internal(50)
             engine: crate::color::GammaEngine::Nvapi,
             is_intel: false,
+            is_hdr: false,
         };
 
         let events = check_once(&color, &nv, &reader, &pins, &[preset], false);
@@ -1077,6 +1135,7 @@ mod tests {
             nvcp_registry: Some((90.0, 100.0, 100.0)), // brightness 90 ≠ expected 100
             engine: crate::color::GammaEngine::Nvapi,
             is_intel: false,
+            is_hdr: false,
         };
 
         let events = check_once(&color, &nv, &reader, &pins, &[preset], false);
@@ -1119,6 +1178,7 @@ mod tests {
             nvcp_registry: None,
             engine: crate::color::GammaEngine::Gdi,
             is_intel: false,
+            is_hdr: false,
         };
 
         let events = check_once(&color, &nv, &reader, &pins, &[preset], false);
@@ -1153,6 +1213,7 @@ mod tests {
             nvcp_registry: Some((100.0, 100.0, 100.0)), // pristine registry
             engine: crate::color::GammaEngine::Nvapi,
             is_intel: false,
+            is_hdr: false,
         };
 
         let events = check_once(&color, &nv, &reader, &pins, &[preset], false);
@@ -1197,6 +1258,7 @@ mod tests {
             nvcp_registry: Some((stored_b as f64, 100.0, 100.0)),
             engine: crate::color::GammaEngine::Nvapi,
             is_intel: false,
+            is_hdr: false,
         };
         let events = check_once(&color, &nv, &reader_match, &pins, &[preset.clone()], false);
         assert_eq!(events.len(), 1);
@@ -1211,6 +1273,7 @@ mod tests {
             nvcp_registry: Some((94.0, 100.0, 100.0)),
             engine: crate::color::GammaEngine::Nvapi,
             is_intel: false,
+            is_hdr: false,
         };
         let events2 = check_once(&color, &nv, &reader_drift, &pins, &[preset], false);
         assert_eq!(events2.len(), 1);
@@ -1243,6 +1306,7 @@ mod tests {
             nvcp_registry: None,
             engine: crate::color::GammaEngine::Gdi,
             is_intel: true,
+            is_hdr: false,
         };
 
         let events = check_once(&color, &nv, &reader, &pins, &[preset], false);
@@ -1650,5 +1714,23 @@ mod tests {
                 ("D3".to_string(), String::new()),
             ]
         );
+    }
+
+    #[test]
+    fn check_once_skips_hdr_display_when_not_forced() {
+        let color = TestRecorder::new(true);
+        let nv = MockNvapi::new(true);
+        let mut reader = MockStateReader::clean();
+        reader.is_hdr = true;
+        let preset = p("p1", "E1", 75.0, 65.0, 0.0);
+        let mut pins = HashMap::new();
+        pins.insert("E1".to_string(), preset.id.clone());
+
+        let events = check_once(&color, &nv, &reader, &pins, &[preset], false);
+        assert_eq!(events.len(), 1);
+        assert!(!events[0].applied, "HDR display must be paused");
+        assert!(events[0].error.is_none());
+        assert!(color.calls.lock().unwrap().is_empty());
+        assert!(nv.calls.lock().unwrap().is_empty());
     }
 }

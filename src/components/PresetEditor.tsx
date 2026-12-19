@@ -235,12 +235,48 @@ export default function PresetEditor({
   }>({ status: "idle" });
   const [capturing, setCapturing] = useState(false);
   const [captureNote, setCaptureNote] = useState<{ text: string; isError: boolean } | null>(null);
-  const [livePreview, setLivePreview] = useState(false);
+  const [livePreview, setLivePreview] = useState(() => connectedMonitors.length > 0);
+  const [activeTab, setActiveTab] = useState<"color" | "triggers">("color");
+  const [tagPickerOpen, setTagPickerOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(() => {
+    if (!editPreset) return false;
+    return (
+      Math.abs(editPreset.saturation - NEUTRAL.saturation) > 0.4 ||
+      editPreset.hue_deg !== 0 ||
+      Math.abs(editPreset.rgb_gains[0] - 1) > 0.005 ||
+      Math.abs(editPreset.rgb_gains[1] - 1) > 0.005 ||
+      Math.abs(editPreset.rgb_gains[2] - 1) > 0.005 ||
+      editPreset.hardware_brightness != null ||
+      Boolean(editPreset.icc_hash)
+    );
+  });
+  const tagPickerRef = useRef<HTMLDivElement>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const previewedEdidRef = useRef<string | null>(null);
   const previewTimerRef = useRef<number | null>(null);
   const bodyScrollRef = useRef<HTMLDivElement>(null);
-  useScrollFade(bodyScrollRef, [form.hardware_brightness != null, form.attached_programs.length]);
+  useScrollFade(bodyScrollRef, [form.hardware_brightness != null, form.attached_programs.length, activeTab, advancedOpen]);
+
+  useEffect(() => {
+    if (!tagPickerOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (tagPickerRef.current && !tagPickerRef.current.contains(e.target as Node)) {
+        setTagPickerOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setTagPickerOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [tagPickerOpen]);
 
   useEffect(() => {
     if (connectedMonitors.length === 0) {
@@ -606,15 +642,56 @@ export default function PresetEditor({
         scrollBody={false}
         className="max-h-[calc(100dvh-2.5rem)] w-[min(96vw,1140px)] max-w-[1140px] sm:max-w-[1140px]"
       >
-        <DialogHeader className="shrink-0 gap-1">
-          <DialogTitle className="truncate font-display text-[22px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
-            {dialogTitleText}
-          </DialogTitle>
-          <DialogDescription className="font-body text-[13px] text-muted-foreground">
-            {isEditing && editSplit?.category
-              ? `${editSplit.category} preset. Adjust colour curves, RGB gains, hardware backlight, or automation rules.`
-              : "Adjust colour curves, RGB gains, hardware backlight, ICC profiles, and auto-apply rules."}
-          </DialogDescription>
+        <DialogHeader className="shrink-0 flex-row items-center justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-1">
+            <DialogTitle className="truncate font-display text-[22px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
+              {dialogTitleText}
+            </DialogTitle>
+            <DialogDescription className="font-body text-[13px] text-muted-foreground">
+              {isEditing && editSplit?.category
+                ? `${editSplit.category} preset · Adjust color curves or configure triggers.`
+                : "Adjust color curves, hardware backlight, or automation triggers."}
+            </DialogDescription>
+          </div>
+          <div
+            role="tablist"
+            aria-label="Preset editor sections"
+            className="inline-flex shrink-0 items-center gap-1 rounded-[8px] border border-border bg-background p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "color"}
+              onClick={() => setActiveTab("color")}
+              className={cn(
+                "rounded-[6px] px-3.5 py-1.5 font-display text-[12.5px] font-medium transition-colors",
+                activeTab === "color"
+                  ? "border border-primary-border bg-primary-subtle font-semibold text-primary"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Color
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "triggers"}
+              onClick={() => setActiveTab("triggers")}
+              className={cn(
+                "rounded-[6px] px-3.5 py-1.5 font-display text-[12.5px] font-medium transition-colors",
+                activeTab === "triggers"
+                  ? "border border-primary-border bg-primary-subtle font-semibold text-primary"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Triggers
+              {form.attached_programs.length + (form.shortcut ? 1 : 0) > 0 && (
+                <span className="ml-1.5 font-mono text-[11px] opacity-85">
+                  ({form.attached_programs.length + (form.shortcut ? 1 : 0)})
+                </span>
+              )}
+            </button>
+          </div>
         </DialogHeader>
 
         <form ref={formRef} onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col gap-5">
@@ -745,453 +822,508 @@ export default function PresetEditor({
                 </div>
               )}
 
-              {/* Identity + Tag Colour & Shape (flat divider section, no nested box) */}
-              <div className="flex flex-col gap-3.5 border-t border-border pt-4">
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <Label
-                      htmlFor="preset-name"
-                      className="mono text-[10.5px] uppercase tracking-[0.06em] text-subtle-fg"
-                    >
-                      PRESET NAME
-                    </Label>
-                    <Input
-                      ref={nameInputRef}
-                      id="preset-name"
-                      type="text"
-                      value={form.name}
-                      onChange={(e) => updateField("name", (e.target as HTMLInputElement).value)}
-                      placeholder="Warm Cinema"
-                      aria-invalid={errors.name ? ("true" as const) : undefined}
-                      className="h-[38px] rounded-[7px] border-border-hover bg-background px-3 text-[13px] font-medium"
-                    />
-                    {errors.name && (
-                      <p
-                        key={errorShakeTick}
-                        className="mono text-[11px] text-destructive-text validation-slide error-shake"
-                      >
-                        {errors.name}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <Label
-                      htmlFor="preset-category"
-                      className="mono text-[10.5px] uppercase tracking-[0.06em] text-subtle-fg"
-                    >
-                      CATEGORY
-                    </Label>
-                    <Combobox
-                      items={categories}
-                      value={category === "" ? null : category}
-                      onValueChange={(value) => {
-                        setCategory(value ?? "");
-                        setCategoryError(null);
-                      }}
-                      inputValue={category}
-                      onInputValueChange={(value) => {
-                        setCategory(value);
-                        if (categoryError) setCategoryError(null);
-                      }}
-                    >
-                      <div className="relative">
-                        <ComboboxInput
-                          id="preset-category"
-                          placeholder="No category"
-                          aria-invalid={categoryError ? ("true" as const) : undefined}
-                          className="h-[38px] rounded-[7px] border-border-hover bg-background pr-7 text-[13px]"
-                        />
-                        {category ? (
-                          <button
-                            type="button"
-                            aria-label="Clear category"
-                            title="Clear category"
-                            onClick={() => {
-                              setCategory("");
-                              setCategoryError(null);
-                            }}
-                            className="absolute top-1/2 right-1 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-[5px] text-muted-foreground transition-[color,background-color,transform] duration-[120ms] ease-[var(--ease-out)] after:absolute after:-inset-1 after:content-[''] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-90 focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            <X className="size-3" />
-                          </button>
-                        ) : (
-                          <ChevronDown className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                        )}
-                      </div>
-                      <ComboboxContent>
-                        {(item: string) => (
-                          <ComboboxItem key={item} value={item}>
-                            {item}
-                          </ComboboxItem>
-                        )}
-                      </ComboboxContent>
-                    </Combobox>
-                    {categoryError && (
-                      <p className="mono text-[9px] text-destructive-text validation-slide">
-                        {categoryError}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                {/* Tag colour & shape */}
-                <div className="flex items-center justify-between font-mono text-[10.5px]">
-                  <span className="tracking-[0.06em] uppercase text-subtle-fg">
-                    TAG COLOUR &amp; SHAPE
-                  </span>
-                  <span style={{ color: currentTag || "var(--color-muted-foreground)" }}>
-                    {tagLabel} · {shapeLabel}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-[8px]" role="group" aria-label="Tag colour">
-                  {TAG_OPTIONS.map((option) => {
-                    const selected = currentTag === option.value;
-                    return (
-                      <button
-                        key={option.label}
-                        type="button"
-                        title={option.label}
-                        aria-label={`Tag colour ${option.label}`}
-                        aria-pressed={selected}
-                        onClick={() => updateField("color_tag", option.value)}
-                        className={cn(
-                          "relative size-[24px] rounded-full border transition-[transform,border-color,box-shadow] duration-[140ms] ease-[var(--ease-out)] after:absolute after:-inset-1 after:content-[''] active:duration-0 active:scale-90",
-                          selected
-                            ? "scale-110 border-foreground ring-2 ring-primary ring-offset-2 ring-offset-surface"
-                            : "border-border hover:scale-108 hover:border-border-hover",
-                          !option.value && "border-dashed bg-surface-hover",
-                        )}
-                        style={option.value ? { backgroundColor: option.value } : undefined}
-                      />
-                    );
-                  })}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-[7px]" role="group" aria-label="Tag shape">
-                  {TAG_SHAPE_OPTIONS.map((option) => {
-                    const selected = currentShape === option.value;
-                    const accentColor = currentTag || "#5eead4";
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        title={option.label}
-                        aria-label={`Tag shape ${option.label}`}
-                        aria-pressed={selected}
-                        onClick={() => updateField("tag_shape", option.value)}
-                        className={cn(
-                          "inline-flex size-[34px] items-center justify-center rounded-[7px] border transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease-out)] active:duration-[60ms] active:translate-y-[0.5px]",
-                          !selected && "border-border bg-background hover:border-white/22 hover:bg-surface-hover",
-                        )}
-                        style={
-                          selected
-                            ? {
-                                backgroundColor: `color-mix(in srgb, ${accentColor} 16%, transparent)`,
-                                borderColor: `color-mix(in srgb, ${accentColor} 70%, transparent)`,
-                              }
-                            : undefined
-                        }
-                      >
-                        <PresetTag
-                          key={`${currentTag}-${option.value}`}
-                          color={currentTag || undefined}
-                          shape={option.value}
-                          size="sm"
-                          className={selected ? "pop-in" : undefined}
-                        />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
             </div>
 
-            {/* ══ RIGHT COLUMN: Parameters, RGB, DDC/CI, ICC, Programs & Shortcut ══ */}
-            <div className="flex min-w-0 flex-col gap-6">
-              {/* Colour parameters + RGB gains (grouped by spacing + hairline divider, not nested boxes) */}
-              <div className="flex flex-col gap-5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="mono text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
-                    COLOUR PARAMETERS
-                  </span>
-                  <button
-                    type="button"
-                    disabled={slidersAllNeutral}
-                    onClick={() => setForm((prev) => resetSliderValues(prev))}
-                    className="btn-3d inline-flex shrink-0 items-center gap-1.5 rounded-[7px] border border-border-hover bg-background px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground enabled:hover:border-white/22 enabled:hover:bg-surface-hover enabled:hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
-                  >
-                    <RotateCcw className="icon-wind-ccw size-3" strokeWidth={1.7} />
-                    Reset sliders
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 gap-x-7 gap-y-5 sm:grid-cols-2">
-                  <PrecisionSliderField
-                    label="Gamma"
-                    min={0.3}
-                    max={2.8}
-                    step={0.05}
-                    neutral={NEUTRAL.gamma}
-                    value={form.gamma}
-                    display={form.gamma.toFixed(2)}
-                    onChange={(v) => updateField("gamma", v)}
-                    error={errors.gamma}
-                  />
-                  <PrecisionSliderField
-                    label="Brightness"
-                    min={0}
-                    max={100}
-                    step={1}
-                    neutral={NEUTRAL.brightness}
-                    value={form.brightness}
-                    display={form.brightness.toFixed(0)}
-                    onChange={(v) => updateField("brightness", v)}
-                    error={errors.brightness}
-                  />
-                  <PrecisionSliderField
-                    label="Contrast"
-                    min={0}
-                    max={100}
-                    step={1}
-                    neutral={NEUTRAL.contrast}
-                    value={form.contrast}
-                    display={form.contrast.toFixed(0)}
-                    onChange={(v) => updateField("contrast", v)}
-                    error={errors.contrast}
-                  />
-                  <PrecisionSliderField
-                    label="Vibrance"
-                    min={0}
-                    max={100}
-                    step={1}
-                    neutral={NEUTRAL.vibrance}
-                    value={form.vibrance}
-                    display={form.vibrance.toFixed(0)}
-                    onChange={(v) => updateField("vibrance", v)}
-                    error={errors.vibrance}
-                  />
-                  <PrecisionSliderField
-                    label="Saturation"
-                    min={0}
-                    max={100}
-                    step={1}
-                    neutral={NEUTRAL.saturation}
-                    value={form.saturation}
-                    display={form.saturation.toFixed(0)}
-                    onChange={(v) => updateField("saturation", v)}
-                    error={errors.saturation}
-                  />
-                  <PrecisionSliderField
-                    label="Hue"
-                    min={0}
-                    max={359}
-                    step={1}
-                    neutral={0}
-                    value={form.hue_deg}
-                    display={`${form.hue_deg.toFixed(0)}°`}
-                    onChange={(v) => updateField("hue_deg", v)}
-                    error={errors.hue_deg}
-                  />
-                </div>
-
-                {/* RGB Channel Gains inset well */}
-                <div className="flex flex-col gap-3 rounded-[8px] bg-background px-4 py-3.5">
-                  <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] text-subtle-fg">
-                    <span className="tracking-[0.06em] uppercase">RGB CHANNEL GAINS</span>
-                    <span>Neutral 1.00 · per-channel multiplier</span>
-                  </div>
-                  <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-3">
-                    {(
-                      [
-                        { name: "Red", tone: "red" as SliderTone },
-                        { name: "Green", tone: "green" as SliderTone },
-                        { name: "Blue", tone: "blue" as SliderTone },
-                      ] as const
-                    ).map((ch, idx) => (
-                      <PrecisionSliderField
-                        key={ch.name}
-                        label={ch.name}
-                        min={0.5}
-                        max={1.5}
-                        inputMin={0}
-                        inputMax={10}
-                        step={0.01}
-                        neutral={1.0}
-                        tone={ch.tone}
-                        value={form.rgb_gains[idx]}
-                        display={form.rgb_gains[idx].toFixed(2)}
-                        onChange={(v) => {
-                          const next: [number, number, number] = [
-                            form.rgb_gains[0],
-                            form.rgb_gains[1],
-                            form.rgb_gains[2],
-                          ];
-                          next[idx] = v;
-                          updateField("rgb_gains", next);
-                        }}
-                      />
-                    ))}
-                  </div>
-                  {errors.rgb_gains && (
-                    <p className="mono text-[9px] text-destructive-text validation-slide">
-                      {errors.rgb_gains}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* Hardware Backlight (DDC/CI opt-in) */}
-              <div
-                data-slot="ddcci-section"
-                className={cn(
-                  "flex flex-col gap-3 border-t pt-5 transition-colors",
-                  form.hardware_brightness != null
-                    ? "border-warning/40"
-                    : "border-border",
-                )}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Sun
-                      className={cn(
-                        "size-3.5",
-                        form.hardware_brightness != null ? "text-warning" : "text-muted-foreground",
-                      )}
-                      strokeWidth={1.8}
-                    />
-                    <span className="mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
-                      HARDWARE BACKLIGHT (DDC/CI)
-                    </span>
-                  </div>
-                  <span
-                    data-slot="ddcci-status"
-                    className={cn(
-                      "mono text-[10.5px]",
-                      ddcciState.status === "ready" && ddcciState.probe?.supported
-                        ? "text-primary"
-                        : "text-subtle-fg",
-                    )}
-                  >
-                    {ddcciState.status === "loading"
-                      ? "Probing DDC/CI…"
-                      : ddcciState.status === "ready" && ddcciState.probe?.supported
-                        ? `DDC/CI ready${ddcciState.probe.current_percent != null ? ` · current ${ddcciState.probe.current_percent}%` : ""}`
-                        : ddcciState.status === "ready" && ddcciState.probe?.reason
-                          ? ddcciState.probe.reason
-                          : ddcciState.status === "error"
-                            ? "DDC/CI probe unavailable"
-                            : "Opt-in per preset"}
-                  </span>
-                </div>
-
-                <label className="flex cursor-pointer items-center gap-2.5 select-none">
-                  <Checkbox
-                    checked={form.hardware_brightness != null}
-                    onCheckedChange={(checked) => {
-                      if (checked) {
-                        updateField(
-                          "hardware_brightness",
-                          ddcciState.probe?.current_percent ?? 70,
-                        );
-                      } else {
-                        updateField("hardware_brightness", undefined);
-                      }
-                    }}
-                    aria-label="Control physical monitor backlight via DDC/CI"
-                  >
-                    <CheckboxIndicator />
-                  </Checkbox>
-                  <span className="font-display text-[13px] font-medium text-foreground">
-                    Control physical monitor brightness (VCP 0x10)
-                  </span>
-                </label>
-
-                <p className="font-mono text-[11px] text-subtle-fg">
-                  Off by default · Restores panel OSD backlight on Reset or Quit.
-                </p>
-
-                {form.hardware_brightness != null && (
-                  <div className="enter-slide-down">
-                    <PrecisionSliderField
-                      label="Backlight"
-                      min={0}
-                      max={100}
-                      step={1}
-                      neutral={ddcciState.probe?.current_percent ?? 70}
-                      tone="amber"
-                      alwaysColored
-                      value={form.hardware_brightness}
-                      display={`${form.hardware_brightness}%`}
-                      onChange={(v) => updateField("hardware_brightness", Math.round(v))}
-                      error={errors.hardware_brightness}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* ICC Profile dashed row */}
-              <div className="flex flex-col gap-1.5 border-t border-border pt-5">
-                <div className="flex items-center justify-between gap-3 rounded-[8px] border border-dashed border-border-hover bg-background px-4 py-3">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-[7px] bg-background text-primary">
-                      <Upload className="size-4" strokeWidth={1.7} />
-                    </span>
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="font-display text-[13px] font-medium text-foreground">
-                        ICC Profile
-                      </span>
-                      <span
-                        className="mono truncate text-[11.5px] text-muted-foreground"
-                        title={iccStatus?.filename}
+            {/* ══ RIGHT COLUMN: Tabbed Color vs. Triggers ══ */}
+            <div className="flex min-w-0 flex-col gap-5">
+              {activeTab === "color" ? (
+                <>
+                  {/* Identity Row: Name + Category + Compact Tag Swatch Popover */}
+                  <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-3">
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      <Label
+                        htmlFor="preset-name"
+                        className="mono text-[10.5px] uppercase tracking-[0.06em] text-subtle-fg"
                       >
-                        {iccStatus
-                          ? `${iccStatus.filename} · SHA256 ${iccStatus.hash.slice(0, 8)}`
-                          : "Optional · .icc or .icm · No file selected"}
+                        PRESET NAME
+                      </Label>
+                      <Input
+                        ref={nameInputRef}
+                        id="preset-name"
+                        type="text"
+                        value={form.name}
+                        onChange={(e) => updateField("name", (e.target as HTMLInputElement).value)}
+                        placeholder="Warm Cinema"
+                        aria-invalid={errors.name ? ("true" as const) : undefined}
+                        className="h-[38px] rounded-[7px] border-border-hover bg-background px-3 text-[13px] font-medium"
+                      />
+                      {errors.name && (
+                        <p
+                          key={errorShakeTick}
+                          className="mono text-[11px] text-destructive-text validation-slide error-shake"
+                        >
+                          {errors.name}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      <Label
+                        htmlFor="preset-category"
+                        className="mono text-[10.5px] uppercase tracking-[0.06em] text-subtle-fg"
+                      >
+                        CATEGORY
+                      </Label>
+                      <Combobox
+                        items={categories}
+                        value={category === "" ? null : category}
+                        onValueChange={(value) => {
+                          setCategory(value ?? "");
+                          setCategoryError(null);
+                        }}
+                        inputValue={category}
+                        onInputValueChange={(value) => {
+                          setCategory(value);
+                          if (categoryError) setCategoryError(null);
+                        }}
+                      >
+                        <div className="relative">
+                          <ComboboxInput
+                            id="preset-category"
+                            placeholder="No category"
+                            aria-invalid={categoryError ? ("true" as const) : undefined}
+                            className="h-[38px] rounded-[7px] border-border-hover bg-background pr-7 text-[13px]"
+                          />
+                          {category ? (
+                            <button
+                              type="button"
+                              aria-label="Clear category"
+                              title="Clear category"
+                              onClick={() => {
+                                setCategory("");
+                                setCategoryError(null);
+                              }}
+                              className="absolute top-1/2 right-1 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-[5px] text-muted-foreground transition-[color,background-color,transform] duration-[120ms] ease-[var(--ease-out)] after:absolute after:-inset-1 after:content-[''] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-90 focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <X className="size-3" />
+                            </button>
+                          ) : (
+                            <ChevronDown className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                          )}
+                        </div>
+                        <ComboboxContent>
+                          {(item: string) => (
+                            <ComboboxItem key={item} value={item}>
+                              {item}
+                            </ComboboxItem>
+                          )}
+                        </ComboboxContent>
+                      </Combobox>
+                      {categoryError && (
+                        <p className="mono text-[9px] text-destructive-text validation-slide">
+                          {categoryError}
+                        </p>
+                      )}
+                    </div>
+
+                    <div ref={tagPickerRef} className="relative flex flex-col gap-1.5">
+                      <span className="mono text-[10.5px] uppercase tracking-[0.06em] text-subtle-fg">
+                        TAG
                       </span>
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        aria-expanded={tagPickerOpen}
+                        title={`Tag: ${tagLabel} · ${shapeLabel}`}
+                        onClick={() => setTagPickerOpen((v) => !v)}
+                        className="inline-flex h-[38px] items-center gap-2 rounded-[7px] border border-border-hover bg-background px-2.5 transition-colors hover:border-white/22 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <PresetTag
+                          color={currentTag || undefined}
+                          shape={currentShape}
+                          size="sm"
+                        />
+                        <ChevronDown className="size-3.5 text-muted-foreground" />
+                      </button>
+                      {tagPickerOpen && (
+                        <div className="enter-slide-down absolute top-[calc(100%+6px)] right-0 z-40 flex w-[280px] flex-col gap-3 rounded-[9px] border border-border-hover bg-surface-raised p-3.5 shadow-[0_14px_32px_rgba(0,0,0,0.65)]">
+                          <div className="flex items-center justify-between font-mono text-[10.5px]">
+                            <span className="uppercase tracking-[0.06em] text-subtle-fg">
+                              COLOUR &amp; SHAPE
+                            </span>
+                            <span style={{ color: currentTag || "var(--color-muted-foreground)" }}>
+                              {tagLabel} · {shapeLabel}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Tag colour">
+                            {TAG_OPTIONS.map((option) => {
+                              const selected = currentTag === option.value;
+                              return (
+                                <button
+                                  key={option.label}
+                                  type="button"
+                                  title={option.label}
+                                  aria-label={`Tag colour ${option.label}`}
+                                  aria-pressed={selected}
+                                  onClick={() => updateField("color_tag", option.value)}
+                                  className={cn(
+                                    "size-[22px] rounded-full border transition-transform",
+                                    selected
+                                      ? "scale-110 border-foreground ring-2 ring-primary ring-offset-2 ring-offset-surface"
+                                      : "border-border hover:scale-108",
+                                    !option.value && "border-dashed bg-surface-hover",
+                                  )}
+                                  style={option.value ? { backgroundColor: option.value } : undefined}
+                                />
+                              );
+                            })}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Tag shape">
+                            {TAG_SHAPE_OPTIONS.map((option) => {
+                              const selected = currentShape === option.value;
+                              const accentColor = currentTag || "#5eead4";
+                              return (
+                                <button
+                                  key={option.value}
+                                  type="button"
+                                  title={option.label}
+                                  aria-label={`Tag shape ${option.label}`}
+                                  aria-pressed={selected}
+                                  onClick={() => updateField("tag_shape", option.value)}
+                                  className={cn(
+                                    "inline-flex size-[30px] items-center justify-center rounded-[6px] border",
+                                    !selected && "border-border bg-background hover:bg-surface-hover",
+                                  )}
+                                  style={
+                                    selected
+                                      ? {
+                                          backgroundColor: `color-mix(in srgb, ${accentColor} 16%, transparent)`,
+                                          borderColor: `color-mix(in srgb, ${accentColor} 70%, transparent)`,
+                                        }
+                                      : undefined
+                                  }
+                                >
+                                  <PresetTag
+                                    color={currentTag || undefined}
+                                    shape={option.value}
+                                    size="sm"
+                                  />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {iccStatus && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={handleClearIcc}
-                        disabled={iccImporting}
-                        aria-label="Remove ICC profile"
-                      >
-                        Clear
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void handleBrowseIcc()}
-                      disabled={iccImporting}
-                      className="border-border-hover bg-surface"
-                    >
-                      {iccImporting ? "Importing…" : "Choose file"}
-                    </Button>
-                  </div>
-                </div>
-                {errors.icc_path && (
-                  <p className="mono text-[11px] text-destructive-text validation-slide">
-                    {errors.icc_path}
-                  </p>
-                )}
-              </div>
 
-              {/* Auto-apply programs + Global shortcut */}
-              <div className="flex flex-col gap-4 border-t border-border pt-5">
-                <div className="flex items-center justify-between font-mono text-[10.5px]">
-                  <span className="tracking-[0.06em] uppercase text-subtle-fg">
-                    AUTO-APPLY PROGRAMS
-                  </span>
-                  <span className="text-primary">{form.attached_programs.length} mapped</span>
-                </div>
+                  {/* Core Adjustments (2x2 grid) */}
+                  <div className="flex flex-col gap-4 border-t border-border pt-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="mono text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+                        CORE ADJUSTMENTS
+                      </span>
+                      <button
+                        type="button"
+                        disabled={slidersAllNeutral}
+                        onClick={() => setForm((prev) => resetSliderValues(prev))}
+                        className="btn-3d inline-flex shrink-0 items-center gap-1.5 rounded-[7px] border border-border-hover bg-background px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground enabled:hover:border-white/22 enabled:hover:bg-surface-hover enabled:hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+                      >
+                        <RotateCcw className="icon-wind-ccw size-3" strokeWidth={1.7} />
+                        Reset sliders
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-x-7 gap-y-5 sm:grid-cols-2">
+                      <PrecisionSliderField
+                        label="Brightness"
+                        min={0}
+                        max={100}
+                        step={1}
+                        neutral={NEUTRAL.brightness}
+                        value={form.brightness}
+                        display={form.brightness.toFixed(0)}
+                        onChange={(v) => updateField("brightness", v)}
+                        error={errors.brightness}
+                      />
+                      <PrecisionSliderField
+                        label="Contrast"
+                        min={0}
+                        max={100}
+                        step={1}
+                        neutral={NEUTRAL.contrast}
+                        value={form.contrast}
+                        display={form.contrast.toFixed(0)}
+                        onChange={(v) => updateField("contrast", v)}
+                        error={errors.contrast}
+                      />
+                      <PrecisionSliderField
+                        label="Gamma"
+                        min={0.3}
+                        max={2.8}
+                        step={0.05}
+                        neutral={NEUTRAL.gamma}
+                        value={form.gamma}
+                        display={form.gamma.toFixed(2)}
+                        onChange={(v) => updateField("gamma", v)}
+                        error={errors.gamma}
+                      />
+                      <PrecisionSliderField
+                        label="Vibrance"
+                        min={0}
+                        max={100}
+                        step={1}
+                        neutral={NEUTRAL.vibrance}
+                        value={form.vibrance}
+                        display={form.vibrance.toFixed(0)}
+                        onChange={(v) => updateField("vibrance", v)}
+                        error={errors.vibrance}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Collapsible Advanced Color & Hardware */}
+                  <div className="flex flex-col gap-4 rounded-[8px] border border-border bg-background p-4">
+                    <button
+                      type="button"
+                      aria-expanded={advancedOpen}
+                      onClick={() => setAdvancedOpen((v) => !v)}
+                      className="flex w-full items-center justify-between gap-2 text-left"
+                    >
+                      <span className="inline-flex items-center gap-2 font-display text-[13px] font-semibold text-foreground">
+                        <ChevronDown
+                          className={cn(
+                            "size-3.5 text-muted-foreground transition-transform duration-150",
+                            !advancedOpen && "-rotate-90",
+                          )}
+                        />
+                        Advanced Color &amp; Hardware
+                      </span>
+                      <span className="mono text-[10.5px] text-subtle-fg">
+                        Saturation · Hue · RGB · Backlight · ICC
+                      </span>
+                    </button>
+
+                    {advancedOpen && (
+                      <div className="flex flex-col gap-5 border-t border-border pt-4">
+                        <div className="grid grid-cols-1 gap-x-7 gap-y-5 sm:grid-cols-2">
+                          <PrecisionSliderField
+                            label="Saturation"
+                            min={0}
+                            max={100}
+                            step={1}
+                            neutral={NEUTRAL.saturation}
+                            value={form.saturation}
+                            display={form.saturation.toFixed(0)}
+                            onChange={(v) => updateField("saturation", v)}
+                            error={errors.saturation}
+                          />
+                          <PrecisionSliderField
+                            label="Hue"
+                            min={0}
+                            max={359}
+                            step={1}
+                            neutral={0}
+                            value={form.hue_deg}
+                            display={`${form.hue_deg.toFixed(0)}°`}
+                            onChange={(v) => updateField("hue_deg", v)}
+                            error={errors.hue_deg}
+                          />
+                        </div>
+
+                        {/* RGB Channel Gains */}
+                        <div className="flex flex-col gap-3 rounded-[8px] border border-border bg-surface px-4 py-3.5">
+                          <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] text-subtle-fg">
+                            <span className="tracking-[0.06em] uppercase">RGB CHANNEL GAINS</span>
+                            <span>Neutral 1.00 · per-channel multiplier</span>
+                          </div>
+                          <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-3">
+                            {(
+                              [
+                                { name: "Red", tone: "red" as SliderTone },
+                                { name: "Green", tone: "green" as SliderTone },
+                                { name: "Blue", tone: "blue" as SliderTone },
+                              ] as const
+                            ).map((ch, idx) => (
+                              <PrecisionSliderField
+                                key={ch.name}
+                                label={ch.name}
+                                min={0.5}
+                                max={1.5}
+                                inputMin={0}
+                                inputMax={10}
+                                step={0.01}
+                                neutral={1.0}
+                                tone={ch.tone}
+                                value={form.rgb_gains[idx]}
+                                display={form.rgb_gains[idx].toFixed(2)}
+                                onChange={(v) => {
+                                  const next: [number, number, number] = [
+                                    form.rgb_gains[0],
+                                    form.rgb_gains[1],
+                                    form.rgb_gains[2],
+                                  ];
+                                  next[idx] = v;
+                                  updateField("rgb_gains", next);
+                                }}
+                              />
+                            ))}
+                          </div>
+                          {errors.rgb_gains && (
+                            <p className="mono text-[9px] text-destructive-text validation-slide">
+                              {errors.rgb_gains}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Monitor Backlight (Hardware) */}
+                        <div
+                          data-slot="ddcci-section"
+                          className={cn(
+                            "flex flex-col gap-3 border-t pt-4 transition-colors",
+                            form.hardware_brightness != null
+                              ? "border-warning/40"
+                              : "border-border",
+                          )}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <Sun
+                                className={cn(
+                                  "size-3.5",
+                                  form.hardware_brightness != null ? "text-warning" : "text-muted-foreground",
+                                )}
+                                strokeWidth={1.8}
+                              />
+                              <span className="mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+                                MONITOR BACKLIGHT (HARDWARE)
+                              </span>
+                            </div>
+                            <span
+                              data-slot="ddcci-status"
+                              className={cn(
+                                "mono text-[10.5px]",
+                                ddcciState.status === "ready" && ddcciState.probe?.supported
+                                  ? "text-primary"
+                                  : "text-subtle-fg",
+                              )}
+                            >
+                              {ddcciState.status === "loading"
+                                ? "Checking monitor support…"
+                                : ddcciState.status === "ready" && ddcciState.probe?.supported
+                                  ? `Supported${ddcciState.probe.current_percent != null ? ` · current ${ddcciState.probe.current_percent}%` : ""}`
+                                  : ddcciState.status === "ready" && ddcciState.probe?.reason
+                                    ? ddcciState.probe.reason
+                                    : ddcciState.status === "error"
+                                      ? "Hardware probe unavailable"
+                                      : "Opt-in per preset"}
+                            </span>
+                          </div>
+
+                          <label className="flex cursor-pointer items-center gap-2.5 select-none">
+                            <Checkbox
+                              checked={form.hardware_brightness != null}
+                              onCheckedChange={(checked) => {
+                                if (checked) {
+                                  updateField(
+                                    "hardware_brightness",
+                                    ddcciState.probe?.current_percent ?? 70,
+                                  );
+                                } else {
+                                  updateField("hardware_brightness", undefined);
+                                }
+                              }}
+                              aria-label="Control physical monitor backlight"
+                            >
+                              <CheckboxIndicator />
+                            </Checkbox>
+                            <span className="font-display text-[13px] font-medium text-foreground">
+                              Control physical monitor brightness
+                            </span>
+                          </label>
+
+                          <p className="font-mono text-[11px] text-subtle-fg">
+                            Off by default · Restores monitor brightness on Reset or Quit.
+                          </p>
+
+                          {form.hardware_brightness != null && (
+                            <div className="enter-slide-down">
+                              <PrecisionSliderField
+                                label="Backlight"
+                                min={0}
+                                max={100}
+                                step={1}
+                                neutral={ddcciState.probe?.current_percent ?? 70}
+                                tone="amber"
+                                alwaysColored
+                                value={form.hardware_brightness}
+                                display={`${form.hardware_brightness}%`}
+                                onChange={(v) => updateField("hardware_brightness", Math.round(v))}
+                                error={errors.hardware_brightness}
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        {/* ICC Profile */}
+                        <div className="flex flex-col gap-1.5 border-t border-border pt-4">
+                          <div className="flex items-center justify-between gap-3 rounded-[8px] border border-dashed border-border-hover bg-surface px-4 py-3">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <span className="flex size-8 shrink-0 items-center justify-center rounded-[7px] bg-background text-primary">
+                                <Upload className="size-4" strokeWidth={1.7} />
+                              </span>
+                              <div className="flex min-w-0 flex-col gap-0.5">
+                                <span className="font-display text-[13px] font-medium text-foreground">
+                                  ICC Profile
+                                </span>
+                                <span
+                                  className="mono truncate text-[11.5px] text-muted-foreground"
+                                  title={iccStatus?.filename}
+                                >
+                                  {iccStatus
+                                    ? iccStatus.filename
+                                    : "Optional · .icc or .icm · No file selected"}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              {iccStatus && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={handleClearIcc}
+                                  disabled={iccImporting}
+                                  aria-label="Remove ICC profile"
+                                >
+                                  Clear
+                                </Button>
+                              )}
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => void handleBrowseIcc()}
+                                disabled={iccImporting}
+                                className="border-border-hover bg-background"
+                              >
+                                {iccImporting ? "Importing…" : "Choose file"}
+                              </Button>
+                            </div>
+                          </div>
+                          {errors.icc_path && (
+                            <p className="mono text-[11px] text-destructive-text validation-slide">
+                              {errors.icc_path}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                /* ── Triggers Tab: Auto-apply programs + Global shortcut ── */
+                <div className="flex flex-col gap-5">
+                  <div className="flex flex-col gap-4 rounded-[8px] border border-border bg-background p-4">
+                    <div className="flex items-center justify-between font-mono text-[10.5px]">
+                      <span className="tracking-[0.06em] uppercase text-subtle-fg">
+                        AUTO-APPLY PROGRAMS
+                      </span>
+                      <span className="text-primary">{form.attached_programs.length} mapped</span>
+                    </div>
+                    <p className="font-body text-[12.5px] text-muted-foreground">
+                      Automatically switch to this preset when any of these apps are in focus.
+                    </p>
 
                 {form.attached_programs.length > 0 && (
                   <div className="flex flex-wrap gap-2">
@@ -1385,8 +1517,10 @@ export default function PresetEditor({
                       {shortcutError}
                     </p>
                   )}
+                  </div>
                 </div>
-              </div>
+                </div>
+              )}
             </div>
           </div>
           </div>

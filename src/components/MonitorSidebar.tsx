@@ -3,6 +3,7 @@ import type { Monitor, Preset } from "../lib/types";
 import {
   getDisplayCapabilities,
   identifyMonitors,
+  pinPreset,
   probeMonitor,
   resetAllMonitors,
   resetMonitor,
@@ -33,7 +34,7 @@ import {
 import { Checkbox, CheckboxIndicator } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AlertTriangle, Check, ChevronDown, Pencil, PinOff } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, Lock, LockOpen, MoreHorizontal, Pencil } from "lucide-react";
 import { useDragAndDrop, useDragSource } from "./DragAndDropContext";
 import { cn } from "cn";
 
@@ -144,6 +145,7 @@ function MonitorBayCard({
   presets,
   onRefresh,
   onPinChange,
+  onEditPreset,
   index,
 }: {
   monitor: Monitor;
@@ -156,22 +158,43 @@ function MonitorBayCard({
   presets: Preset[];
   onRefresh: () => void;
   onPinChange: () => void;
+  onEditPreset: (preset: Preset) => void;
   index: number;
 }) {
   const { target, isDragging, draggingPreset, applyStatus } = useDragAndDrop();
   const { beginDrag, draggingPresetId } = useDragSource();
   const [dragOrigin, setDragOrigin] = useState(false);
-  const [unpinError, setUnpinError] = useState<string | null>(null);
+  const [lockError, setLockError] = useState<string | null>(null);
+  const [lockBusy, setLockBusy] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsRef = useRef<HTMLDivElement>(null);
   const [resetting, setResetting] = useState(false);
   const [resetDone, setResetDone] = useState(false);
   const [probing, setProbing] = useState(false);
-  const [probeDone, setProbeDone] = useState(false);
   const [readout, setReadout] = useState<{ text: string; isError?: boolean } | null>(null);
   const readoutTimer = useRef<number | null>(null);
   const confirmTimersRef = useRef<number[]>([]);
   const pendingDrag = useRef<{ pointerId: number; x: number; y: number; rect: DOMRect } | null>(null);
   const detachPending = useRef<(() => void) | null>(null);
   const [sweepKey, setSweepKey] = useState(0);
+
+  useEffect(() => {
+    if (!detailsOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (detailsRef.current && !detailsRef.current.contains(e.target as Node)) {
+        setDetailsOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDetailsOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [detailsOpen]);
 
   useEffect(
     () => () => {
@@ -340,7 +363,6 @@ function MonitorBayCard({
         p.ramp_peak !== null && p.ramp_peak !== undefined
           ? `${rampLabel} ${p.ramp_peak.toFixed(2)}${p.ramp_identity ? " (identity)" : " !"}`
           : `${rampLabel} n/a`;
-      flashBayConfirm(setProbeDone);
       showReadout(`Probe · ${p.backend_id ?? p.engine} · ${vib} · ${ramp}`, false, 8000);
     } catch (err) {
       showReadout(`Probe failed: ${String(err)}`, true, 6000);
@@ -393,11 +415,11 @@ function MonitorBayCard({
     : !connected
       ? { label: "OFFLINE", color: "#858b94" }
       : isPinned
-        ? { label: "PINNED", color: activeAccent ?? "#5eead4" }
+        ? { label: "LOCKED", color: "#fbbf24" }
         : isAuto
           ? { label: "AUTO", color: "#5eead4" }
           : appliedPreset
-            ? { label: "APPLIED", color: activeAccent ?? "#5eead4" }
+            ? { label: "ACTIVE", color: activeAccent ?? "#5eead4" }
             : { label: "DEFAULT", color: "#5eead4" };
 
   const displayName =
@@ -428,7 +450,7 @@ function MonitorBayCard({
   return (
     <div
       data-drop-monitor={monitor.edid_id}
-      data-drop-enabled={connected ? "true" : "false"}
+      data-drop-enabled={connected && !isHdr ? "true" : "false"}
       data-drop-active={showValidDrop ? "true" : undefined}
       data-slot="monitor-screen"
       role="region"
@@ -497,6 +519,64 @@ function MonitorBayCard({
               {badgeTone.label}
             </span>
           )}
+          <div ref={detailsRef} className="relative">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={detailsOpen}
+              aria-label={`Details for ${displayName}`}
+              title="Hardware details & advanced actions"
+              onClick={() => setDetailsOpen((v) => !v)}
+              className="inline-flex size-[26px] shrink-0 items-center justify-center rounded-[6px] border border-border bg-background text-muted-foreground transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <MoreHorizontal className="size-3.5" strokeWidth={1.8} />
+            </button>
+            {detailsOpen && (
+              <div
+                role="menu"
+                aria-label={`${displayName} details`}
+                className="enter-slide-down absolute top-[calc(100%+6px)] right-0 z-40 flex w-[264px] flex-col gap-2 rounded-[9px] border border-border-hover bg-surface-raised p-2.5 shadow-[0_14px_32px_rgba(0,0,0,0.6)]"
+              >
+                <div className="flex flex-col gap-1 rounded-[6px] border border-border bg-background px-2.5 py-2 font-mono text-[10.5px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-foreground">{displayName}</span>
+                    {backendLabel && (
+                      <span className="shrink-0 text-primary uppercase">{backendLabel}</span>
+                    )}
+                  </div>
+                  <span className="truncate text-subtle-fg" title={serialText}>
+                    ID: {serialText}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={probing}
+                  onClick={() => {
+                    setDetailsOpen(false);
+                    void handleProbe();
+                  }}
+                  className="flex w-full items-center justify-between rounded-[6px] px-2.5 py-1.5 text-left font-display text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover disabled:opacity-50"
+                >
+                  <span>{probing ? "Reading hardware…" : "Refresh hardware readout"}</span>
+                  <ProbeGlyph className="size-3.5 text-muted-foreground" />
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={resetting}
+                  onClick={() => {
+                    setDetailsOpen(false);
+                    void handleReset(true);
+                  }}
+                  className="flex w-full items-center justify-between rounded-[6px] px-2.5 py-1.5 text-left font-display text-[12.5px] font-medium text-destructive-text transition-colors hover:bg-destructive/10 disabled:opacity-50"
+                >
+                  <span>Reset &amp; clear ICC profile</span>
+                  <ResetGlyph className="size-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -587,7 +667,11 @@ function MonitorBayCard({
                 <span className="truncate font-mono text-[11px] leading-tight text-subtle-fg">
                   {[
                     slotTitle.category,
-                    isPinned ? "Enforced" : isAuto ? "Auto-applied" : "Applied",
+                    isPinned
+                      ? "Locked · Automation paused"
+                      : isAuto
+                        ? "Auto-applied"
+                        : "Manual · Active",
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -619,9 +703,9 @@ function MonitorBayCard({
             {status.error}
           </span>
         )}
-        {unpinError && (
+        {lockError && (
           <span role="alert" className="truncate font-mono text-[11px] text-destructive-text">
-            {unpinError}
+            {lockError}
           </span>
         )}
         {statusPhase === "applying" && (
@@ -648,18 +732,82 @@ function MonitorBayCard({
 
       {/* ── Action Footer ────────────────────────────────────────────── */}
       <div className="flex items-center justify-between gap-2 pt-0.5">
+        <div>
+          {isHdr ? (
+            <span className="font-mono text-[11px] text-destructive-text">Win+Alt+B</span>
+          ) : valueFor(pins, monitor.edid_id) ? (
+            <button
+              type="button"
+              disabled={lockBusy}
+              title="Unlock monitor so Auto-apply and Schedules can switch it"
+              aria-label={`Unlock ${displayName}`}
+              onClick={async () => {
+                if (lockBusy) return;
+                setLockBusy(true);
+                try {
+                  setLockError(null);
+                  await unpinMonitor(monitor.edid_id);
+                  onPinChange();
+                } catch (err) {
+                  setLockError(`Unlock failed: ${String(err)}`);
+                } finally {
+                  setLockBusy(false);
+                }
+              }}
+              className="inline-flex min-h-[30px] items-center gap-1.5 rounded-[7px] border border-warning-border bg-warning-subtle px-2.5 py-1 font-mono text-[11.5px] font-medium text-warning transition-[background-color,opacity,transform] duration-[140ms] ease-[var(--ease-out)] hover:opacity-90 active:duration-0 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            >
+              <Lock className="size-3.5 shrink-0" strokeWidth={1.8} />
+              <span>Locked</span>
+            </button>
+          ) : slotPreset && connected ? (
+            <button
+              type="button"
+              disabled={lockBusy}
+              title="Lock this preset on the monitor (pauses Auto-apply & Schedules)"
+              aria-label={`Lock ${slotPreset.name} on ${displayName}`}
+              onClick={async () => {
+                if (lockBusy) return;
+                setLockBusy(true);
+                try {
+                  setLockError(null);
+                  await pinPreset(monitor.edid_id, slotPreset.id);
+                  onPinChange();
+                } catch (err) {
+                  setLockError(`Lock failed: ${String(err)}`);
+                } finally {
+                  setLockBusy(false);
+                }
+              }}
+              className="inline-flex min-h-[30px] items-center gap-1.5 rounded-[7px] border border-border bg-background px-2.5 py-1 font-mono text-[11.5px] text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:border-border-hover hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            >
+              <LockOpen className="size-3.5 shrink-0" strokeWidth={1.7} />
+              <span>Lock</span>
+            </button>
+          ) : null}
+        </div>
+
         <div
           className={cn(
-            "flex items-center gap-2",
+            "flex items-center gap-1",
             !connected && "opacity-40 transition-opacity hover:opacity-100",
           )}
         >
+          {slotPreset && (
+            <button
+              type="button"
+              onClick={() => onEditPreset(slotPreset)}
+              title={`Edit ${slotPreset.name}`}
+              className="inline-flex min-h-[30px] items-center gap-1 rounded-[7px] px-2.5 py-1 font-mono text-[11.5px] text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-[0.97] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span>Edit</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={(e) => void handleReset(e.shiftKey)}
             disabled={resetting}
-            title="Reset this monitor to default colours (Shift+click to also dissociate ChromaDeck ICC profiles)"
-            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[7px] px-2.5 py-1.5 font-mono text-[12px] text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-[0.97] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            title="Reset this monitor to default colours"
+            className="inline-flex min-h-[30px] items-center gap-1.5 rounded-[7px] px-2.5 py-1 font-mono text-[11.5px] text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-[0.97] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
             {resetDone ? (
               <Check className="icon-morph-in size-3.5 shrink-0 text-primary" strokeWidth={2.2} />
@@ -668,45 +816,7 @@ function MonitorBayCard({
             )}
             <span>{resetting ? "…" : "Reset"}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => void handleProbe()}
-            disabled={probing}
-            title="Read live hardware state for this monitor (changes nothing)"
-            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[7px] px-2.5 py-1.5 font-mono text-[12px] text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-[0.97] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-          >
-            {probeDone ? (
-              <Check className="icon-morph-in size-3.5 shrink-0 text-primary" strokeWidth={2.2} />
-            ) : (
-              <ProbeGlyph className={cn("size-3.5 shrink-0", probing && "animate-pulse")} />
-            )}
-            <span>{probing ? "…" : "Probe"}</span>
-          </button>
         </div>
-
-        {isHdr ? (
-          <span className="font-mono text-[11px] text-destructive-text">Win+Alt+B</span>
-        ) : valueFor(pins, monitor.edid_id) ? (
-          <button
-            type="button"
-            title="Unpin from this monitor"
-            aria-label={`Unpin from ${monitor.alias || monitor.model}`}
-            onClick={async () => {
-              try {
-                setUnpinError(null);
-                await unpinMonitor(monitor.edid_id);
-                onPinChange();
-              } catch (error) {
-                setUnpinError(`Unpin failed: ${String(error)}`);
-              }
-            }}
-            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[7px] px-2.5 py-1.5 font-mono text-[12px] transition-[background-color,opacity,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-surface-hover hover:opacity-90 active:duration-0 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            style={{ color: activeAccent ?? "var(--color-primary)" }}
-          >
-            <PinOff className="size-3.5 shrink-0" strokeWidth={1.7} />
-            <span>Unpin</span>
-          </button>
-        ) : null}
       </div>
     </div>
   );
@@ -748,7 +858,7 @@ function ResetAllConfirmDialog({
             Reset all monitors?
           </DialogTitle>
           <DialogDescription className="font-body text-[13.5px] leading-[1.55] text-muted-foreground">
-            Restores every connected display to identity colors and removes all pins. Pins stay lifted even if a screen fails to reset.
+            Restores every connected display to identity colors and unlocks all monitors. Locks stay cleared even if a screen fails to reset.
           </DialogDescription>
         </div>
 
@@ -902,6 +1012,7 @@ export default function MonitorSidebar({
   setAppliedMap,
   onRefresh,
   onPinChange,
+  onEditPreset,
 }: {
   monitors: Monitor[];
   presets: Preset[];
@@ -912,6 +1023,7 @@ export default function MonitorSidebar({
   setAppliedMap: React.Dispatch<React.SetStateAction<Record<string, string>>>;
   onRefresh: () => void;
   onPinChange: () => void;
+  onEditPreset: (preset: Preset) => void;
 }) {
   const [identifying, setIdentifying] = useState(false);
   const [backendLabels, setBackendLabels] = useState<Record<string, string>>({});
@@ -1072,6 +1184,7 @@ export default function MonitorSidebar({
                   presets={presets}
                   onRefresh={onRefresh}
                   onPinChange={onPinChange}
+                  onEditPreset={onEditPreset}
                   index={index}
                 />
               );

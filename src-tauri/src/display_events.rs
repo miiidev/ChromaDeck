@@ -31,8 +31,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW,
-    TranslateMessage, CW_USEDEFAULT, MSG, WM_DISPLAYCHANGE, WM_SETTINGCHANGE, WNDCLASSW,
-    WS_EX_TOOLWINDOW, WS_OVERLAPPED,
+    TranslateMessage, CW_USEDEFAULT, MSG, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_QUERYENDSESSION,
+    WM_SETTINGCHANGE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_OVERLAPPED,
 };
 
 pub const MONITORS_CHANGED_EVENT: &str = "monitors://changed";
@@ -316,6 +316,17 @@ unsafe extern "system" fn wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if msg == WM_QUERYENDSESSION {
+        return LRESULT(1);
+    }
+    if msg == WM_ENDSESSION {
+        if wparam.0 != 0 {
+            if let Some(ctx) = LISTENER_CTX.get() {
+                crate::enforce::shutdown_sweep(&ctx.app);
+            }
+        }
+        return LRESULT(0);
+    }
     if msg == WM_DISPLAYCHANGE || msg == WM_SETTINGCHANGE {
         handle_display_broadcast();
     }

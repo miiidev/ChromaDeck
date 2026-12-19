@@ -71,6 +71,12 @@ export interface DragAndDropValue {
   dismissUndo: () => void;
   pauseUndo: () => void;
   resumeUndo: () => void;
+  applyWithUndo: (edids: string[], preset: Preset) => Promise<void>;
+  recordUndo: (
+    preset: Preset,
+    edids: string[],
+    previous: Record<string, string | undefined>,
+  ) => void;
 }
 
 export interface DragSourceValue {
@@ -123,6 +129,8 @@ const DndContext = createContext<DragAndDropValue>({
   dismissUndo: noop,
   pauseUndo: noop,
   resumeUndo: noop,
+  applyWithUndo: noopAsync,
+  recordUndo: noop,
 });
 
 const DragSourceContext = createContext<DragSourceValue>({
@@ -276,6 +284,25 @@ export function DragAndDropProvider({
 
   /* ── Apply ───────────────────────────────────────────────────────────── */
 
+  const recordUndo = useCallback(
+    (preset: Preset, edids: string[], previous: Record<string, string | undefined>) => {
+      if (edids.length === 0) return;
+      const targetLabel =
+        edids.length === 1 ? monitorLabel(edids[0]) : `${edids.length} monitors`;
+      setUndo({
+        id: ++undoSeqRef.current,
+        presetId: preset.id,
+        presetName: preset.name,
+        targetLabel,
+        count: edids.length,
+        edids,
+        previous,
+      });
+      startUndoTimer(UNDO_TIMEOUT_MS);
+    },
+    [monitorLabel, startUndoTimer],
+  );
+
   const applyToEdids = useCallback(
     async (requested: string[], preset: Preset) => {
       // Only connected monitors are valid targets; never apply to a stale EDID.
@@ -349,24 +376,9 @@ export function DragAndDropProvider({
       // Undo toast: only for the monitors that actually took the preset.
       const previousSucceeded: Record<string, string | undefined> = {};
       for (const edid of succeeded) previousSucceeded[edid] = previous[edid];
-      const targetLabel =
-        succeeded.length === 1
-          ? monitorLabel(succeeded[0])
-          : `${succeeded.length} monitors`;
-      const nextUndo: UndoState = {
-        id: ++undoSeqRef.current,
-        presetId: preset.id,
-        presetName: preset.name,
-        targetLabel,
-        count: succeeded.length,
-        edids: succeeded,
-        previous: previousSucceeded,
-      };
-
-      setUndo(nextUndo);
-      startUndoTimer(UNDO_TIMEOUT_MS);
+      recordUndo(preset, succeeded, previousSucceeded);
     },
-    [monitorLabel, scheduleStatusClear, startUndoTimer],
+    [recordUndo, scheduleStatusClear],
   );
 
   /* ── Undo ────────────────────────────────────────────────────────────── */
@@ -601,6 +613,8 @@ export function DragAndDropProvider({
       dismissUndo,
       pauseUndo,
       resumeUndo,
+      applyWithUndo: applyToEdids,
+      recordUndo,
     }),
     [
       draggingPreset,
@@ -611,6 +625,8 @@ export function DragAndDropProvider({
       dismissUndo,
       pauseUndo,
       resumeUndo,
+      applyToEdids,
+      recordUndo,
     ],
   );
 

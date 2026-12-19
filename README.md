@@ -4,7 +4,7 @@ Per-monitor display color profile manager for Windows. Save color presets — br
 
 ## Features
 
-- **Global presets, per-monitor pins** — presets are monitor-agnostic and apply to any display (identified by EDID, stable across docking, reconnects, and reboots); pin one preset per monitor for background enforcement. Monitors are user-renamable.
+- **Global presets, per-monitor pins** — presets are monitor-agnostic and apply to any display (identified by EDID, stable across docking, reconnects, and reboots); pin one preset per monitor for background enforcement and automatic re-apply on launch. Quitting ChromaDeck or shutting down Windows restores displays to neutral defaults (including dissociating ChromaDeck-managed ICC profiles and restoring DDC/CI backlight) and clears unpinned manual applies, while pinned presets remain saved for next launch. Monitors are user-renamable.
 - **Empty by default** — fresh installs start with an idle library: no seeded preset, nothing pinned or applied.
 - **One editor, every GPU vendor** — the same Split-Pane Preset Studio drives **NVIDIA (NVAPI)**, **AMD (ADLX)**, **Intel (IGCL)**, and **Basic (GDI)** displays. Capabilities are queried per physical display (hybrid-graphics laptops route their internal panel and external monitors independently) and reported transparently in the Apply dialog before writing.
 - **Per-channel RGB gains & live calibration workbench** — fine-tune gamma, brightness, contrast, vibrance, saturation, hue, and independent Red/Green/Blue gains (`0.50–1.50`) with neutral detent notches, inline click-to-type numeric pills, live before/after 10-swatch preview, **Live preview** on hardware, and **Capture** from NVIDIA displays.
@@ -12,10 +12,10 @@ Per-monitor display color profile manager for Windows. Save color presets — br
 - **Windows 11 HDR & ACM resilience** — detects active HDR and Windows 11 Auto Color Management (ACM) across all GPU vendors via `DisplayConfig` and listens for `WM_DISPLAYCHANGE` / `WM_SETTINGCHANGE` (`Win+Alt+B` hotkeys, display hot-plug) for instant UI updates and safe SDR pause/resume.
 - **ICC profiles & opt-in dissociation** — bundle `.icc`/`.icm` files into presets, associate them per monitor, and optionally dissociate ChromaDeck-managed ICC profiles via Reset All or `Shift+Click` on Reset.
 - **Auto-apply per program** — pick running apps from a live combobox or browse `.exe` paths. With **Auto-apply** switched on, presets apply automatically when a mapped program takes focus and revert cleanly when it leaves.
-- **Global hotkeys** — bind system-wide keyboard shortcuts (e.g., `Ctrl+Alt+F1`) to any preset, or cycle presets on the active monitor from anywhere, including inside fullscreen games.
+- **Global hotkeys** — bind system-wide keyboard shortcuts (e.g., `Ctrl+Alt+F1`) to any preset from Preset Studio so you can apply presets from anywhere, including inside fullscreen games (global cycle and reapply shortcuts are also supported via `settings.json`).
 - **Time-of-day schedules** — schedule presets per monitor with clean overnight midnight wrap-around (`21:00 → 07:00`) and a live 24-hour visual timeline. Clear precedence order: `1 · Pinned › 2 · Auto-apply › 3 · Schedule › 4 · Manual`.
-- **Portable preset sharing & diagnostics** — export/import single presets or your entire library as self-contained `.chromadeck.json` bundles (with embedded base64 ICC profiles), and export redacted hardware/log diagnostics reports for troubleshooting.
-- **Scriptable CLI** — drive ChromaDeck headless from scripts, shortcuts, or Stream Deck (`--apply`, `--reset`, `--pin`, `--unpin`, `--list`, `--status`).
+- **Portable preset sharing & diagnostics** — export/import single presets or your entire library as self-contained `.chromadeck.json` bundles (with embedded hex-encoded, SHA-256 verified ICC profiles), and export redacted hardware/log diagnostics reports for troubleshooting.
+- **Scriptable CLI** — drive ChromaDeck headless from scripts, shortcuts, or Stream Deck (`--apply`, `--pin`, `--reset`, `--reset-all`, `--reapply`, `--auto-apply`, `--headless`).
 - **Accessible WhatIf console UI** — Flat Dark Minimal theme with Instrument Sans + IBM Plex Mono typography, live 8-swatch optical spectrums, drag-and-drop cartridges, arrow-key roving keyboard navigation, WCAG AA contrast, `prefers-reduced-motion` support, and tray-native single-instance operation with signed in-app auto-updates.
 
 ## Installation (Windows 10/11 x64)
@@ -62,12 +62,12 @@ Control a running or headless ChromaDeck installation directly from PowerShell, 
 
 | Command | Description |
 |---|---|
-| `ChromaDeck.exe --list` | Print all connected monitors and saved presets (supports `--json`) |
-| `ChromaDeck.exe --status` | Show active applied presets, pins, and enforcement state |
-| `ChromaDeck.exe --apply "<Preset>" [--monitor "<Name/EDID>" \| --all]` | Apply a preset by name or ID to one or all connected monitors |
-| `ChromaDeck.exe --pin "<Preset>" [--monitor "<Name/EDID>" \| --all]` | Apply and pin a preset for ongoing enforcement |
-| `ChromaDeck.exe --unpin [--monitor "<Name/EDID>" \| --all]` | Remove pin(s) without changing current curves |
-| `ChromaDeck.exe --reset [--monitor "<Name/EDID>" \| --all] [--clear-icc]` | Restore display(s) to neutral defaults (and optionally dissociate ChromaDeck ICC profiles) |
+| `ChromaDeck.exe --apply "<Preset>" [--monitor "<Name/EDID/Index>\|all"] [--pin]` | Apply a preset by name, title, or ID to the foreground, specified, or all connected monitors (optionally pinning it) |
+| `ChromaDeck.exe --reset [--monitor "<Name/EDID/Index>\|all"] [--clear-icc]` | Restore display(s) to neutral defaults, clear pins/applied state (and optionally dissociate ChromaDeck ICC profiles) |
+| `ChromaDeck.exe --reset-all [--clear-icc]` | Reset all connected monitors and clear all pins |
+| `ChromaDeck.exe --reapply` | Force a background enforcement pass across all pinned monitors |
+| `ChromaDeck.exe --auto-apply <on\|off\|toggle>` | Turn foreground auto-apply on, off, or toggle it |
+| `ChromaDeck.exe --headless` (or `--quiet`) | Launch minimized to the system tray without showing the main window |
 
 ## Keyboard Navigation & Accessibility
 

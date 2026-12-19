@@ -152,23 +152,26 @@ pub fn run() {
                     let _ = w.hide();
                 }
             }
-            if let Some(cmd) = parsed.command {
-                let cli_handle = app.handle().clone();
-                tauri::async_runtime::spawn_blocking(move || {
-                    if let Err(err) = cli::execute_cli(&cli_handle, cmd) {
-                        eprintln!("ChromaDeck CLI failed: {err}");
-                    }
-                });
-            }
+            let startup_cmd = parsed.command;
 
             let handle = app.handle().clone();
             let auto_handle = app.handle().clone();
             let schedule_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 // Reassert pinned/applied presets once through the backend
-                // registry before the drift loop takes over. Runs off the main
-                // thread; disconnected displays are skipped.
-                crate::enforce::startup_reapply(&handle);
+                // registry before any cold-start CLI command or drift loop
+                // runs so startup_reapply cannot overwrite a cold-start CLI
+                // action (e.g. `--reset` or `--apply`).
+                let reapply_handle = handle.clone();
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    crate::enforce::startup_reapply(&reapply_handle);
+                    if let Some(cmd) = startup_cmd {
+                        if let Err(err) = cli::execute_cli(&reapply_handle, cmd) {
+                            eprintln!("ChromaDeck CLI failed: {err}");
+                        }
+                    }
+                })
+                .await;
                 crate::enforce::enforce_loop(handle).await;
             });
             // Foreground watcher runs on its own task so a slow colour write
@@ -194,6 +197,11 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                crate::enforce::shutdown_sweep(app);
+            }
+        });
 }

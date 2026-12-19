@@ -292,13 +292,32 @@ pub fn active_edids(app: &AppHandle) -> Vec<String> {
     active.keys().cloned().collect()
 }
 
+/// Remove and return all monitor EDIDs currently scheduled with `preset_id`.
+pub fn take_active_edids_for_preset(app: &AppHandle, preset_id: &str) -> Vec<String> {
+    let Some(state) = app.try_state::<ScheduleState>() else {
+        return Vec::new();
+    };
+    let Ok(mut active) = state.active.lock() else {
+        return Vec::new();
+    };
+    let matching: Vec<String> = active
+        .iter()
+        .filter(|(_, s)| s.preset_id == preset_id)
+        .map(|(edid, _)| edid.clone())
+        .collect();
+    for edid in &matching {
+        active.remove(edid);
+    }
+    matching
+}
+
 /// Evaluate schedules immediately (called by the background loop and after
 /// saving updated rules).
 pub fn evaluate_now(app: &AppHandle) {
     let Ok(_operation) = crate::auto_apply_runtime::DISPLAY_OPERATION.lock() else {
         return;
     };
-    let (rules, presets, pins, applied) = {
+    let (rules, presets, pins, applied, profiles_dir_str) = {
         let Some(store_state) = app.try_state::<AppStore>() else {
             return;
         };
@@ -310,6 +329,7 @@ pub fn evaluate_now(app: &AppHandle) {
             store.list_presets(),
             store.list_pins(),
             store.list_applied(),
+            store.data_dir().join("profiles").to_string_lossy().into_owned(),
         )
     };
 
@@ -346,8 +366,6 @@ pub fn evaluate_now(app: &AppHandle) {
 
     let api = crate::color::RealColorApi;
     let nv = crate::nvapi::RealNvapi;
-    let profiles_dir = crate::store::default_store_path().join("profiles");
-    let profiles_dir_str = profiles_dir.to_string_lossy().to_string();
 
     for action in actions {
         match action {

@@ -3,14 +3,9 @@ import type { Monitor, Preset, ScheduleRule } from "../lib/types";
 import PresetCard from "./PresetCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
-import { ArrowLeftGlyph, ArrowRightGlyph } from "@/components/ui/icons";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Check, Download, GalleryHorizontalEnd, LayoutGrid, Plus, Search, Upload, X } from "lucide-react";
-import { isTauri } from "@tauri-apps/api/core";
-import { open, save } from "@tauri-apps/plugin-dialog";
-import { exportPresets, importPresets } from "../lib/tauri";
-import { formatImportSummary } from "../lib/schedule";
+import { Plus, Search, X } from "lucide-react";
 import { consumeStagger } from "../lib/motion";
 import { useScrollFade } from "../lib/useScrollFade";
 import { cn } from "cn";
@@ -105,39 +100,10 @@ export default function MonitorList({
   lastAddedId,
   onStatusMessage,
 }: Props) {
-  const carouselRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(false);
-  const [bundleBusy, setBundleBusy] = useState(false);
-  const [importDone, setImportDone] = useState(false);
-  const [exportDone, setExportDone] = useState(false);
-  const confirmTimersRef = useRef<number[]>([]);
   const [query, setQuery] = useState("");
-
-  useEffect(
-    () => () => {
-      for (const id of confirmTimersRef.current) window.clearTimeout(id);
-    },
-    [],
-  );
-
-  const flashConfirm = (setter: (v: boolean) => void) => {
-    setter(true);
-    const id = window.setTimeout(() => setter(false), 1400);
-    confirmTimersRef.current.push(id);
-  };
   const [categoryFilter, setCategoryFilter] = useState<string>(ALL_CATEGORIES);
   const [sortMode, setSortMode] = useState<PresetSortMode>(() => loadSortMode());
-  const [libraryView, setLibraryView] = useState<"grid" | "carousel">(() => {
-    try {
-      return localStorage.getItem("chromadeck:library-view") === "carousel"
-        ? "carousel"
-        : "grid";
-    } catch {
-      return "grid";
-    }
-  });
 
   const handleSortChange = (next: PresetSortMode) => {
     if (next === sortMode) return;
@@ -145,73 +111,9 @@ export default function MonitorList({
     saveSortMode(next);
   };
 
-  const setView = (next: "grid" | "carousel") => {
-    if (next === libraryView) return;
-    applyFilters(() => setLibraryView(next));
-    try {
-      localStorage.setItem("chromadeck:library-view", next);
-    } catch {
-      // ignore storage errors
-    }
-  };
-
-  const handleImportBundle = async () => {
-    if (bundleBusy) return;
-    setBundleBusy(true);
-    try {
-      const selected = isTauri()
-        ? await open({
-            title: "Import ChromaDeck Preset Bundle",
-            multiple: false,
-            filters: [{ name: "ChromaDeck Bundle", extensions: ["chromadeck.json", "json"] }],
-          })
-        : "demo-bundle.chromadeck.json";
-      const srcPath = typeof selected === "string" ? selected : null;
-      if (!srcPath) return;
-      const summary = await importPresets(srcPath);
-      flashConfirm(setImportDone);
-      onStatusMessage?.(formatImportSummary(summary));
-      onRefresh();
-    } catch (err) {
-      onStatusMessage?.(`Import failed: ${String(err)}`);
-    } finally {
-      setBundleBusy(false);
-    }
-  };
-
-  const handleExportLibrary = async () => {
-    if (bundleBusy || presets.length === 0) return;
-    setBundleBusy(true);
-    try {
-      const defaultFile = "chromadeck-presets.chromadeck.json";
-      const destPath = isTauri()
-        ? await save({
-            title: "Export ChromaDeck Preset Library",
-            defaultPath: defaultFile,
-            filters: [{ name: "ChromaDeck Bundle", extensions: ["chromadeck.json", "json"] }],
-          })
-        : defaultFile;
-      if (!destPath) return;
-      const summary = await exportPresets(null, destPath);
-      flashConfirm(setExportDone);
-      onStatusMessage?.(
-        `Exported ${summary.exported_count} preset${summary.exported_count === 1 ? "" : "s"}${summary.icc_count > 0 ? ` · ${summary.icc_count} ICC` : ""}`,
-      );
-    } catch (err) {
-      onStatusMessage?.(`Export failed: ${String(err)}`);
-    } finally {
-      setBundleBusy(false);
-    }
-  };
-
   const deckSectionRef = useRef<HTMLElement>(null);
-  const draggingDeckRef = useRef(false);
-  const onDragStart = () => {
-    draggingDeckRef.current = true;
-  };
-  const onDragEnd = () => {
-    draggingDeckRef.current = false;
-  };
+  const onDragStart = () => {};
+  const onDragEnd = () => {};
   const flipRectsRef = useRef<Map<string, DOMRect> | null>(null);
 
   const snapshotCardRects = useCallback(() => {
@@ -247,13 +149,9 @@ export default function MonitorList({
     [snapshotCardRects, onPresetDeleted],
   );
 
-  const connectedEdids = new Set(monitors.filter((m) => m.connected).map((m) => m.edid_id));
-  const appliedPresetIds = new Set(
-    Object.entries(appliedMap)
-      .filter(([edid]) => connectedEdids.has(edid))
-      .map(([, presetId]) => presetId),
-  );
-  const libraryPresets = presets.filter((preset) => !appliedPresetIds.has(preset.id));
+  // Stable Preset Catalog: keep active presets visible in the library so users
+  // can always edit, duplicate, export, or apply them to another monitor.
+  const libraryPresets = presets;
 
   const categories = presetCategories(libraryPresets);
   const showUncategorised = hasUncategorisedPresets(libraryPresets);
@@ -312,7 +210,7 @@ export default function MonitorList({
         );
       });
     }
-  }, [filteredKey, libraryView]);
+  }, [filteredKey]);
 
   useEffect(() => {
     if (categoryFilter === ALL_CATEGORIES || categoryFilter === NO_CATEGORY) return;
@@ -326,62 +224,6 @@ export default function MonitorList({
     });
     searchRef.current?.focus();
   };
-
-  const updateScrollState = useCallback(() => {
-    const deck = carouselRef.current;
-    if (!deck) {
-      setCanScrollLeft(false);
-      setCanScrollRight(false);
-      return;
-    }
-    setCanScrollLeft(deck.scrollLeft > 1);
-    setCanScrollRight(deck.scrollLeft < deck.scrollWidth - deck.clientWidth - 1);
-  }, []);
-
-  const scrollByCard = useCallback((dir: 1 | -1) => {
-    const deck = carouselRef.current;
-    if (!deck || deck.children.length === 0) return;
-    const deckLeft = deck.getBoundingClientRect().left;
-    const padLeft = parseFloat(getComputedStyle(deck).scrollPaddingLeft) || 0;
-    const maxScroll = deck.scrollWidth - deck.clientWidth;
-    const current = deck.scrollLeft;
-    const stops = Array.from(deck.children, (card) =>
-      Math.min(
-        maxScroll,
-        Math.max(0, current + card.getBoundingClientRect().left - deckLeft - padLeft),
-      ),
-    );
-    const target =
-      dir === 1
-        ? stops.find((s) => s > current + 1) ?? maxScroll
-        : [...stops].reverse().find((s) => s < current - 1) ?? 0;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    deck.scrollTo({ left: target, behavior: reduced ? "auto" : "smooth" });
-  }, []);
-
-  const shouldHandleArrowKeys = (target: EventTarget | null): boolean => {
-    const el = target instanceof HTMLElement ? target : null;
-    if (!el) return false;
-    if (
-      el.closest(
-        'input, textarea, select, [role="slider"], [contenteditable="true"], [contenteditable=""], [role="dialog"], button, a',
-      )
-    ) {
-      return false;
-    }
-    if (el === carouselRef.current) return true;
-    const card = el.closest('[data-slot="card"]');
-    return card !== null && carouselRef.current?.contains(card) === true;
-  };
-
-  useEffect(() => {
-    const deck = carouselRef.current;
-    updateScrollState();
-    if (!deck || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(updateScrollState);
-    ro.observe(deck);
-    return () => ro.disconnect();
-  }, [updateScrollState, filteredPresets.length, loading, libraryView]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -411,12 +253,6 @@ export default function MonitorList({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onCreateNew]);
 
-  useEffect(() => {
-    const deck = carouselRef.current;
-    if (deck) deck.scrollLeft = 0;
-    updateScrollState();
-  }, [query, categoryFilter, updateScrollState]);
-
   // Live applied summary for the bottom tip bar
   const liveAppliedMonitors = monitors.filter(
     (m) => m.connected && (appliedMap[m.edid_id] || pins[m.edid_id] || autoMap[m.edid_id]),
@@ -437,48 +273,12 @@ export default function MonitorList({
         })()
       : "#5eead4";
 
-  const presetCards = filteredPresets.map((preset, i) => {
-    const isStagger = !loading && filteredPresets.length > 0 && consumeStagger();
-    return (
-      <PresetCard
-        key={preset.id}
-        preset={preset}
-        monitors={monitors}
-        pins={pins}
-        schedules={schedules}
-        onEdit={onEdit}
-        onRefreshParent={onRefresh}
-        onPinChange={onPinChange}
-        onApply={onApply}
-        appliedMap={appliedMap}
-        autoApplied={Object.values(autoMap).includes(preset.id)}
-        staggerEnter={isStagger}
-        staggerMs={Math.min(i, 5) * 35}
-        onDuplicated={onPresetDuplicated}
-        onDeleted={handlePresetDeleted}
-        onStatusMessage={onStatusMessage}
-        highlightEnter={!isStagger && lastAddedId === preset.id}
-        className="w-[312px] shrink-0 snap-start"
-        onDragStart={onDragStart}
-        onDragEnd={onDragEnd}
-      />
-    );
-  });
-
-  const allPresetsApplied = presets.length > 0 && libraryPresets.length === 0;
   const emptyPresetsContent = (
     <div className="flex min-h-44 flex-1 flex-col items-center justify-center gap-3 rounded-[8px] border border-dashed border-border bg-transparent py-8 text-center">
-      <p className="font-mono text-[10px] text-muted-foreground">
-        {allPresetsApplied ? "Every preset is applied to a monitor" : "No presets yet"}
-      </p>
-      {allPresetsApplied && (
-        <p className="max-w-xs font-mono text-[9px] leading-relaxed text-subtle-fg">
-          Drag a preset from a monitor bay onto another display to copy it.
-        </p>
-      )}
+      <p className="font-mono text-[10px] text-muted-foreground">No presets yet</p>
       <Button variant="default" size="sm" onClick={() => onCreateNew()}>
         <Plus className="size-3.5" />
-        Create preset
+        New preset
       </Button>
     </div>
   );
@@ -491,53 +291,6 @@ export default function MonitorList({
       <Button variant="secondary" size="sm" onClick={clearFilters}>
         Clear filters
       </Button>
-    </div>
-  );
-
-  const carouselContent = (
-    <div className="relative flex h-full flex-col">
-      <div
-        ref={carouselRef}
-        className="preset-deck carousel-scroll my-auto flex shrink-0 flex-row gap-4 overflow-x-auto px-12 py-2 scroll-px-12 snap-x snap-mandatory"
-        onScroll={updateScrollState}
-        onWheel={(e) => {
-          if (draggingDeckRef.current) {
-            e.preventDefault();
-            return;
-          }
-          // Jakob's Law: vertical wheel scrolls the horizontal carousel naturally
-          if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-            const deck = carouselRef.current;
-            if (deck && deck.scrollWidth > deck.clientWidth) {
-              e.preventDefault();
-              deck.scrollLeft += e.deltaY;
-            }
-          }
-        }}
-        style={{ touchAction: "none" }}
-      >
-        {presetCards}
-      </div>
-      <button
-        type="button"
-        data-carousel-arrow
-        className="group/arrow absolute top-1/2 left-2 z-50 inline-flex size-10 -translate-y-1/2 shrink-0 items-center justify-center rounded-[8px] border border-border-hover bg-surface text-muted-foreground transition-[background-color,color,border-color,opacity,transform] duration-[140ms] ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 enabled:hover:border-white/22 enabled:hover:bg-surface-hover enabled:hover:text-foreground"
-        onClick={() => scrollByCard(-1)}
-        disabled={!canScrollLeft}
-        aria-label="Scroll presets left"
-      >
-        <ArrowLeftGlyph className="size-4 transition-transform duration-[140ms] ease-[var(--ease-out)] group-hover/arrow:-translate-x-[1.5px]" />
-      </button>
-      <button
-        type="button"
-        data-carousel-arrow
-        className="group/arrow absolute top-1/2 right-2 z-50 inline-flex size-10 -translate-y-1/2 shrink-0 items-center justify-center rounded-[8px] border border-border-hover bg-surface text-muted-foreground transition-[background-color,color,border-color,opacity,transform] duration-[140ms] ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 enabled:hover:border-white/22 enabled:hover:bg-surface-hover enabled:hover:text-foreground"
-        onClick={() => scrollByCard(1)}
-        disabled={!canScrollRight}
-        aria-label="Scroll presets right"
-      >
-        <ArrowRightGlyph className="size-4 transition-transform duration-[140ms] ease-[var(--ease-out)] group-hover/arrow:translate-x-[1.5px]" />
-      </button>
     </div>
   );
 
@@ -603,20 +356,9 @@ export default function MonitorList({
             PRESETS (0)
           </span>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleImportBundle()}
-              disabled={bundleBusy}
-              title="Import presets from a .chromadeck.json bundle"
-              aria-label="Import presets"
-              className="inline-flex h-[30px] items-center gap-[5px] rounded-[8px] border border-border-hover bg-surface px-2.5 font-display text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
-            >
-              <Upload className="size-3 shrink-0" />
-              <span>Import</span>
-            </button>
             <Button variant="default" size="sm" onClick={() => onCreateNew()} className="h-[30px] px-3 text-[12px]">
               <Plus className="size-3.5" />
-              Create preset
+              New preset
             </Button>
           </div>
         </div>
@@ -676,11 +418,6 @@ export default function MonitorList({
       }
       return;
     }
-
-    if ((key === "ArrowLeft" || key === "ArrowRight") && shouldHandleArrowKeys(e.target)) {
-      e.preventDefault();
-      scrollByCard(key === "ArrowLeft" ? -1 : 1);
-    }
   };
 
   return (
@@ -711,54 +448,8 @@ export default function MonitorList({
                   className="h-[36px] gap-1.5 rounded-[8px] px-3.5 text-[13px]"
                 >
                   <Plus className="icon-spin-90 size-3.5" strokeWidth={2.3} />
-                  Create preset
+                  New preset
                 </Button>
-
-                {/* Segmented Grid / Carousel switcher with crisp sliding thumb */}
-                <div
-                  role="group"
-                  aria-label="Library view mode"
-                  className="relative inline-flex h-[36px] items-center gap-[3px] rounded-[8px] border border-border bg-surface p-[3px]"
-                >
-                  <span
-                    data-slot="view-thumb"
-                    aria-hidden="true"
-                    className={cn(
-                      "pointer-events-none absolute top-[3px] left-[3px] size-[28px] rounded-[6px] bg-surface-hover transition-transform duration-[180ms] ease-[var(--ease-move)]",
-                      libraryView === "carousel" ? "translate-x-[31px]" : "translate-x-0",
-                    )}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setView("grid")}
-                    title="Grid view"
-                    aria-label="Grid view"
-                    aria-pressed={libraryView === "grid"}
-                    className={cn(
-                      "relative z-10 inline-flex size-[28px] items-center justify-center rounded-[6px] transition-[color] duration-[140ms] ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      libraryView === "grid"
-                        ? "text-foreground"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <LayoutGrid className="size-3.5" strokeWidth={1.7} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setView("carousel")}
-                    title="Carousel view"
-                    aria-label="Carousel view"
-                    aria-pressed={libraryView === "carousel"}
-                    className={cn(
-                      "relative z-10 inline-flex size-[28px] items-center justify-center rounded-[6px] transition-[color] duration-[140ms] ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      libraryView === "carousel"
-                        ? "text-foreground"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <GalleryHorizontalEnd className="size-3.5" strokeWidth={1.7} />
-                  </button>
-                </div>
               </div>
             </div>
 
@@ -883,49 +574,13 @@ export default function MonitorList({
                   </kbd>
                 )}
               </div>
-
-              <button
-                type="button"
-                onClick={() => void handleImportBundle()}
-                disabled={bundleBusy}
-                title="Import presets from a .chromadeck.json bundle"
-                aria-label="Import presets"
-                className="btn-3d inline-flex h-[36px] shrink-0 items-center gap-1.5 rounded-[8px] border border-border-hover bg-surface px-3 font-display text-[12.5px] font-medium text-muted-foreground hover:border-white/22 hover:bg-surface-hover hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
-              >
-                {importDone ? (
-                  <Check className="icon-morph-in size-3.5 shrink-0 text-primary" strokeWidth={2.2} />
-                ) : (
-                  <Upload className="icon-nudge-up size-3.5 shrink-0" />
-                )}
-                <span className="hidden min-[1280px]:inline">
-                  {importDone ? "Imported" : "Import"}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleExportLibrary()}
-                disabled={bundleBusy || presets.length === 0}
-                title="Export all presets to a .chromadeck.json bundle"
-                aria-label="Export all presets"
-                className="btn-3d inline-flex h-[36px] shrink-0 items-center gap-1.5 rounded-[8px] border border-border-hover bg-surface px-3 font-display text-[12.5px] font-medium text-muted-foreground hover:border-white/22 hover:bg-surface-hover hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
-              >
-                {exportDone ? (
-                  <Check className="icon-morph-in size-3.5 shrink-0 text-primary" strokeWidth={2.2} />
-                ) : (
-                  <Download className="icon-nudge-down size-3.5 shrink-0" />
-                )}
-                <span className="hidden min-[1280px]:inline">
-                  {exportDone ? "Exported" : "Export"}
-                </span>
-              </button>
             </div>
           </div>
         }
         footer={
           <div className="relative z-10 flex shrink-0 items-center justify-between gap-4 rounded-[8px] border border-border bg-surface px-5 py-3">
             <span className="truncate font-body text-[13px] text-subtle-fg">
-              Tip: Drag a cartridge onto a monitor bay to apply, or drag between bays to copy.
+              Tip: Click a preset to apply, or drag a cartridge onto any monitor bay.
             </span>
             <span
               className="shrink-0 font-mono text-[12px]"
@@ -942,9 +597,7 @@ export default function MonitorList({
           ? emptyPresetsContent
           : filteredPresets.length === 0
             ? noResultsContent
-            : libraryView === "carousel"
-              ? carouselContent
-              : gridContent}
+            : gridContent}
       </LibraryScrollRoot>
     </section>
   );

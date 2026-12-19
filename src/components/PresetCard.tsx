@@ -1,21 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Monitor, Preset, ScheduleRule } from "../lib/types";
-import { createPreset, deletePreset, exportPresets, unpinMonitor } from "../lib/tauri";
+import { createPreset, deletePreset, exportPresets } from "../lib/tauri";
 import { NEUTRAL, splitCategory } from "../lib/presetCard";
 import { computePresetSpectrum } from "../lib/spectrum";
-import { Check, Copy, Download, Pencil, PinOff, Sun, Trash2 } from "lucide-react";
+import { Check, Copy, Download, MoreHorizontal, Trash2 } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
-import { PresetTag } from "@/components/ui/preset-tag";
 import DeletePresetDialog from "./DeletePresetDialog";
 import { useDragSource } from "./DragAndDropContext";
 import { cn } from "cn";
 
 const DRAG_THRESHOLD_PX = 6;
 const CLICK_SUPPRESS_MS = 400;
-
-const iconStripButton =
-  "relative inline-flex size-[32px] shrink-0 items-center justify-center rounded-[7px] text-muted-foreground transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] after:absolute after:-inset-1 after:content-[''] hover:bg-surface-hover hover:text-foreground active:duration-0 active:scale-95 focus-visible:bg-surface-hover focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 interface Props {
   preset: Preset;
@@ -24,7 +20,7 @@ interface Props {
   schedules?: ScheduleRule[];
   onEdit: (preset: Preset) => void;
   onRefreshParent: () => void;
-  onPinChange: () => void;
+  onPinChange?: () => void;
   onApply: (preset: Preset) => void;
   appliedMap: Record<string, string>;
   autoApplied?: boolean;
@@ -46,7 +42,6 @@ export default function PresetCard({
   schedules = [],
   onEdit,
   onRefreshParent,
-  onPinChange,
   onApply,
   appliedMap,
   autoApplied,
@@ -66,10 +61,33 @@ export default function PresetCard({
   const [actionError, setActionError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [hovered, setHovered] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [copiedDone, setCopiedDone] = useState(false);
   const [exportedDone, setExportedDone] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   const confirmTimersRef = useRef<number[]>([]);
   const actionErrorTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
 
   const flashIconConfirm = (setter: (v: boolean) => void) => {
     setter(true);
@@ -264,14 +282,17 @@ export default function PresetCard({
   const pinnedEdidList = Object.entries(pins)
     .filter(([, pid]) => pid === preset.id)
     .map(([edid]) => edid);
-  const isPinned = pinnedEdidList.length > 0;
-  const isConnected = (edid: string) =>
-    monitors.find((m) => m.edid_id === edid)?.connected ?? false;
-  const isActive =
-    pinnedEdidList.some(isConnected) ||
-    Object.entries(appliedMap).some(
-      ([edid, pid]) => pid === preset.id && isConnected(edid),
-    );
+  const connectedMonitors = monitors.filter((m) => m.connected);
+  const activeMonitors = connectedMonitors.filter(
+    (m) => pins[m.edid_id] === preset.id || appliedMap[m.edid_id] === preset.id,
+  );
+  const isActive = activeMonitors.length > 0;
+  const activeLabel =
+    activeMonitors.length === 1
+      ? `ACTIVE · ${activeMonitors[0].alias || activeMonitors[0].model}`
+      : activeMonitors.length > 1
+        ? `ACTIVE · ${activeMonitors.length} monitors`
+        : null;
   const pinnedMonitorNames = pinnedEdidList.map((edid) => {
     const m = monitors.find((mon) => mon.edid_id === edid);
     return m?.alias || m?.model || edid.slice(0, 12);
@@ -298,42 +319,57 @@ export default function PresetCard({
   const activeSchedule = schedules.find((s) => s.enabled && s.preset_id === preset.id);
   const programs = preset.attached_programs ?? [];
 
-  const metrics = [
-    {
-      key: "GAM",
-      value: preset.gamma.toFixed(2),
-      modified: Math.abs(preset.gamma - NEUTRAL.gamma) > 0.005,
-    },
-    {
-      key: "BRI",
-      value: preset.brightness.toFixed(0),
-      modified: Math.abs(preset.brightness - NEUTRAL.brightness) > 0.4,
-    },
-    {
-      key: "CON",
-      value: preset.contrast.toFixed(0),
-      modified: Math.abs(preset.contrast - NEUTRAL.contrast) > 0.4,
-    },
-    {
-      key: "VIB",
-      value: preset.vibrance.toFixed(0),
-      modified: Math.abs(preset.vibrance - NEUTRAL.vibrance) > 0.4,
-    },
-    {
-      key: "SAT",
-      value: preset.saturation.toFixed(0),
-      modified: Math.abs(preset.saturation - NEUTRAL.saturation) > 0.4,
-    },
-  ];
+  const modifiedMetrics: Array<{ key: string; value: string }> = [];
+  if (Math.abs(preset.gamma - NEUTRAL.gamma) > 0.005) {
+    modifiedMetrics.push({ key: "GAM", value: preset.gamma.toFixed(2) });
+  }
+  if (Math.abs(preset.brightness - NEUTRAL.brightness) > 0.4) {
+    modifiedMetrics.push({ key: "BRI", value: preset.brightness.toFixed(0) });
+  }
+  if (Math.abs(preset.contrast - NEUTRAL.contrast) > 0.4) {
+    modifiedMetrics.push({ key: "CON", value: preset.contrast.toFixed(0) });
+  }
+  if (Math.abs(preset.vibrance - NEUTRAL.vibrance) > 0.4) {
+    modifiedMetrics.push({ key: "VIB", value: preset.vibrance.toFixed(0) });
+  }
+  if (Math.abs(preset.saturation - NEUTRAL.saturation) > 0.4) {
+    modifiedMetrics.push({ key: "SAT", value: preset.saturation.toFixed(0) });
+  }
+  if (preset.hue_deg !== 0) {
+    modifiedMetrics.push({ key: "HUE", value: `${preset.hue_deg.toFixed(0)}°` });
+  }
+  if (
+    Math.abs(preset.rgb_gains[0] - 1) > 0.005 ||
+    Math.abs(preset.rgb_gains[1] - 1) > 0.005 ||
+    Math.abs(preset.rgb_gains[2] - 1) > 0.005
+  ) {
+    modifiedMetrics.push({
+      key: "RGB",
+      value: `${preset.rgb_gains[0].toFixed(2)}/${preset.rgb_gains[1].toFixed(2)}/${preset.rgb_gains[2].toFixed(2)}`,
+    });
+  }
+  if (preset.hardware_brightness != null) {
+    modifiedMetrics.push({ key: "BL", value: `${preset.hardware_brightness}%` });
+  }
+  if (preset.icc_hash) {
+    modifiedMetrics.push({ key: "ICC", value: "Loaded" });
+  }
 
-  const hasBadges =
-    autoApplied ||
-    isActive ||
-    Boolean(preset.icc_hash) ||
-    Boolean(preset.shortcut) ||
-    programs.length > 0 ||
-    Boolean(activeSchedule) ||
-    preset.hardware_brightness != null;
+  const triggerParts: string[] = [];
+  if (programs.length > 0) {
+    triggerParts.push(
+      programs.length > 1 ? `${programs[0]} +${programs.length - 1}` : programs[0],
+    );
+  }
+  if (activeSchedule) {
+    triggerParts.push(`${activeSchedule.start_time}–${activeSchedule.end_time}`);
+  }
+  if (preset.shortcut) {
+    triggerParts.push(preset.shortcut);
+  }
+  const triggerSummary = triggerParts.join(" · ");
+  const statusPillLabel = activeLabel ?? (autoApplied ? "AUTO" : null);
+  const inlineSpec = modifiedMetrics.map((m) => `${m.key} ${m.value}`).join(" · ");
 
   return (
     <div
@@ -348,13 +384,13 @@ export default function PresetCard({
         } as Record<string, string>
       }
     >
-      {/* ── Color Specimen Cartridge ────────────────────────────────── */}
+      {/* ── Optical Specimen Cartridge (Concept A) ────────────────────── */}
       <div
         data-slot="card"
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
         className={cn(
-          "card-ring group/card relative flex h-full w-full flex-col overflow-hidden rounded-[8px] border border-border-hover bg-surface outline-none transition-[background-color,border-color,opacity] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-surface-raised",
+          "card-ring group/card relative flex h-full w-full flex-col overflow-visible rounded-[8px] border border-border-hover bg-surface outline-none transition-[background-color,border-color,opacity] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-surface-raised",
           "focus-visible:ring-[3px] focus-visible:ring-ring",
           isDragSource
             ? "drag-placeholder cursor-grabbing border-dashed opacity-40"
@@ -384,16 +420,16 @@ export default function PresetCard({
         }}
         onKeyDown={handleKeyDown}
       >
-        {/* ── Live 8-swatch optical spectrum bar (Prism Wave on hover) ── */}
+        {/* ── Hero Seamless 34px 8-Swatch Optical Spectrum Header ────── */}
         <div
           data-slot="preset-spectrum"
           aria-hidden="true"
-          className="flex w-full shrink-0 gap-1 bg-background px-4 py-2.5"
+          className="relative flex h-[34px] w-full shrink-0 gap-0 overflow-hidden rounded-t-[7px] bg-background"
         >
           {spectrum.map((hex, i) => (
             <span
               key={i}
-              className="h-[14px] flex-1 rounded-[3px] transition-[background-color] duration-[200ms] ease-[var(--ease-out)]"
+              className="h-full flex-1 transition-[background-color] duration-[200ms] ease-[var(--ease-out)]"
               style={
                 {
                   backgroundColor: hex,
@@ -402,150 +438,80 @@ export default function PresetCard({
               }
             />
           ))}
+          {(statusPillLabel || triggerSummary) && (
+            <span
+              className={cn(
+                "mono pointer-events-none absolute top-1.5 left-2.5 inline-flex max-w-[calc(100%-20px)] items-center truncate rounded-[5px] border bg-background/90 px-2 py-[3px] text-[10px] font-medium leading-none",
+                statusPillLabel
+                  ? "border-primary-border text-primary"
+                  : "border-white/18 text-foreground",
+              )}
+            >
+              {statusPillLabel ?? triggerSummary}
+            </span>
+          )}
         </div>
 
         {/* ── Cartridge Body ──────────────────────────────────────────── */}
-        <div className="flex min-h-0 flex-1 flex-col gap-3.5 px-4 pt-3.5 pb-4">
-          {/* Header: Tag + Title + Category */}
-          <div className="flex flex-col gap-2">
-            <div className="flex min-w-0 items-center justify-between gap-2.5">
-              <div className="flex min-w-0 items-center gap-2">
-                <PresetTag color={tag ?? undefined} shape={preset.tag_shape} size="sm" />
-                <span
-                  title={preset.name}
-                  className="truncate font-display text-[16px] font-semibold leading-snug tracking-[-0.015em] text-foreground"
-                >
-                  {title}
-                </span>
-              </div>
-              {category && (
-                <span className="shrink-0 font-mono text-[11.5px] text-subtle-fg">
-                  {category}
-                </span>
-              )}
-            </div>
-
-            {/* Metadata chips row — only rendered when real state/metadata exists */}
-            {hasBadges && (
-              <div className="flex flex-wrap items-center gap-2">
-                {autoApplied && (
-                  <span
-                    title="Auto-applied for a mapped program"
-                    className="mono inline-flex shrink-0 items-center rounded-[5px] border border-primary-border bg-primary-subtle px-2.5 py-1 text-[11px] font-medium leading-none text-primary"
-                  >
-                    AUTO
-                  </span>
-                )}
-                {isActive && (
-                  <span
-                    title="Currently applied to a connected monitor"
-                    className="mono inline-flex shrink-0 items-center rounded-[5px] border border-primary-border bg-primary-subtle px-2.5 py-1 text-[11px] font-medium leading-none text-primary"
-                  >
-                    IN USE
-                  </span>
-                )}
-                {preset.icc_hash && (
-                  <span className="mono inline-flex shrink-0 items-center rounded-[5px] border border-border bg-background px-2.5 py-1 text-[11px] font-medium leading-none text-muted-foreground">
-                    ICC
-                  </span>
-                )}
-                {preset.shortcut && (
-                  <span
-                    data-slot="shortcut-badge"
-                    title={`Global shortcut: ${preset.shortcut}`}
-                    className="mono inline-flex shrink-0 items-center rounded-[5px] border border-border bg-background px-2.5 py-1 text-[11px] font-medium leading-none text-muted-foreground"
-                  >
-                    {preset.shortcut}
-                  </span>
-                )}
-                {programs.length > 0 && (
-                  <span
-                    title={`Auto-apply programs: ${programs.join(", ")}`}
-                    className="mono inline-flex max-w-[150px] shrink-0 items-center truncate rounded-[5px] border border-border bg-background px-2.5 py-1 text-[11px] font-medium leading-none text-muted-foreground"
-                  >
-                    {programs[0]}
-                    {programs.length > 1 ? ` +${programs.length - 1}` : ""}
-                  </span>
-                )}
-                {activeSchedule && (
-                  <span
-                    title={`Scheduled ${activeSchedule.start_time}–${activeSchedule.end_time}`}
-                    className="mono inline-flex shrink-0 items-center rounded-[5px] border border-border bg-background px-2.5 py-1 text-[11px] font-medium leading-none text-muted-foreground"
-                  >
-                    {activeSchedule.start_time}–{activeSchedule.end_time}
-                  </span>
-                )}
-                {preset.hardware_brightness != null && (
-                  <span
-                    data-slot="backlight-badge"
-                    title={`DDC/CI hardware backlight: ${preset.hardware_brightness}%`}
-                    className="mono inline-flex shrink-0 items-center gap-1 rounded-[5px] border border-warning-border bg-warning-subtle px-2.5 py-1 text-[11px] font-medium leading-none text-warning"
-                  >
-                    <Sun className="size-3 shrink-0" strokeWidth={2} />
-                    BL {preset.hardware_brightness}%
-                  </span>
-                )}
-              </div>
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 px-4 pt-3.5 pb-3.5">
+          {/* Title + Category */}
+          <div className="flex min-w-0 items-center justify-between gap-2.5">
+            <span
+              title={preset.name}
+              className="truncate font-display text-[15.5px] font-semibold leading-snug tracking-[-0.015em] text-foreground"
+            >
+              {title}
+            </span>
+            {category && (
+              <span className="shrink-0 font-mono text-[11px] text-subtle-fg">
+                {category}
+              </span>
             )}
           </div>
 
-          {/* Structured 5-cell tabular metric strip (or transient error) */}
+          {/* Inline Parameter Spec (or transient error) */}
           {actionError ? (
             <div
               role="alert"
-              className="flex min-h-[48px] items-center rounded-[7px] border border-destructive-border bg-background px-3"
+              className="flex min-h-[28px] items-center rounded-[6px] border border-destructive-border bg-background px-2.5 py-1"
             >
               <span
-                className="truncate font-mono text-[12px] text-destructive-text"
+                className="truncate font-mono text-[11.5px] text-destructive-text"
                 title={actionError}
               >
                 {actionError}
               </span>
             </div>
           ) : (
-            <div
-              data-slot="preset-metrics"
-              className="grid w-full grid-cols-5 gap-2"
-            >
-              {metrics.map((m) => (
-                <div
-                  key={m.key}
-                  className={cn(
-                    "flex flex-col items-center gap-1 rounded-[7px] border px-1.5 py-2 transition-[background-color,border-color] duration-[160ms] ease-[var(--ease-out)]",
-                    !m.modified && "border-border bg-background",
-                  )}
-                  style={
-                    m.modified
-                      ? {
-                          backgroundColor: `color-mix(in srgb, ${accent} 10%, transparent)`,
-                          borderColor: `color-mix(in srgb, ${accent} 30%, transparent)`,
-                        }
-                      : undefined
-                  }
+            <div className="flex flex-col gap-1">
+              <span
+                data-slot="preset-metrics"
+                title={inlineSpec || "Neutral baseline · 0 tweaks"}
+                className={cn(
+                  "truncate font-mono text-[11.5px] font-medium leading-snug tabular-nums",
+                  modifiedMetrics.length === 0 && "text-subtle-fg",
+                )}
+                style={modifiedMetrics.length > 0 ? { color: accent } : undefined}
+              >
+                {modifiedMetrics.length > 0 ? inlineSpec : "Neutral baseline · 0 tweaks"}
+              </span>
+              {statusPillLabel && triggerSummary && (
+                <span
+                  title={triggerSummary}
+                  className="truncate font-mono text-[10.5px] leading-tight text-subtle-fg"
                 >
-                  <span className="font-mono text-[10.5px] leading-none text-subtle-fg">
-                    {m.key}
-                  </span>
-                  <span
-                    className={cn(
-                      "font-mono text-[13.5px] font-medium leading-tight tabular-nums",
-                      !m.modified && "text-foreground",
-                    )}
-                    style={m.modified ? { color: accent } : undefined}
-                  >
-                    {m.value}
-                  </span>
-                </div>
-              ))}
+                  {triggerSummary}
+                </span>
+              )}
             </div>
           )}
 
-          {/* Action strip */}
+          {/* Action strip: Apply left, Edit + ••• overflow right */}
           <div className="mt-auto flex items-center justify-between gap-2 pt-1.5">
             <button
               type="button"
               className={cn(
-                "btn-3d btn-3d-card-apply inline-flex min-h-[34px] items-center gap-2 rounded-[7px] border border-border-hover bg-surface-raised px-3.5 py-2 font-display text-[13px] font-semibold leading-none text-foreground",
+                "btn-3d btn-3d-card-apply inline-flex min-h-[32px] items-center gap-2 rounded-[7px] border border-border-hover bg-surface-raised px-3.5 py-1.5 font-display text-[12.5px] font-semibold leading-none text-foreground",
                 "group-hover/card:border-transparent group-hover/card:bg-primary group-hover/card:text-primary-foreground",
                 "focus-visible:border-transparent focus-visible:bg-primary focus-visible:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               )}
@@ -557,99 +523,104 @@ export default function PresetCard({
               title={`Apply ${preset.name}`}
               aria-label={`Apply preset ${preset.name}`}
             >
-              <span>Apply</span>
+              <span>{isActive && connectedMonitors.length > 1 ? "Apply to…" : "Apply"}</span>
             </button>
 
-            <div className="flex shrink-0 items-center gap-1 opacity-60 transition-opacity duration-[160ms] ease-[var(--ease-out)] focus-within:opacity-100 group-hover/card:opacity-100 group-focus-within/card:opacity-100">
-              {isPinned && (
-                <button
-                  type="button"
-                  className={cn(iconStripButton, "pop-in")}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void (async () => {
-                      try {
-                        for (const edid of pinnedEdidList) {
-                          await unpinMonitor(edid);
-                        }
-                        onPinChange();
-                      } catch (err) {
-                        showActionError(`Unpin failed: ${String(err)}`);
-                      }
-                    })();
-                  }}
-                  onKeyDown={(e) => e.stopPropagation()}
-                  title="Unpin from all monitors"
-                  aria-label={`Unpin preset ${preset.name} from all monitors`}
-                >
-                  <PinOff className="size-3.5 stroke-[1.7]" />
-                </button>
-              )}
-
+            <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
-                className={iconStripButton}
+                className="inline-flex min-h-[30px] items-center rounded-[6px] px-2.5 py-1 font-mono text-[11.5px] text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:bg-surface-hover focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={(e) => {
                   e.stopPropagation();
                   onEdit(preset);
                 }}
                 onKeyDown={(e) => e.stopPropagation()}
-                title="Edit"
+                title={`Edit ${preset.name}`}
                 aria-label={`Edit preset ${preset.name}`}
               >
-                <Pencil className="size-3.5 stroke-[1.7]" />
+                Edit
               </button>
 
-              <button
-                type="button"
-                className={iconStripButton}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void handleDuplicate();
-                }}
-                onKeyDown={(e) => e.stopPropagation()}
-                title="Duplicate preset"
-                aria-label={`Duplicate preset ${preset.name}`}
-              >
-                {copiedDone ? (
-                  <Check className="icon-morph-in size-3.5 text-primary stroke-[2.2]" />
-                ) : (
-                  <Copy className="size-3.5 stroke-[1.7]" />
+              <div ref={menuRef} className="relative">
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  aria-label={`More actions for ${preset.name}`}
+                  title="More actions"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMenuOpen((v) => !v);
+                  }}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  className={cn(
+                    "inline-flex size-[30px] items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:bg-surface-hover focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    menuOpen && "bg-surface-hover text-foreground",
+                  )}
+                >
+                  <MoreHorizontal className="size-4" strokeWidth={1.8} />
+                </button>
+
+                {menuOpen && (
+                  <div
+                    role="menu"
+                    aria-label={`Actions for ${preset.name}`}
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => e.stopPropagation()}
+                    className="enter-slide-down absolute right-0 bottom-[calc(100%+6px)] z-30 flex w-[184px] flex-col gap-1 rounded-[8px] border border-border-hover bg-surface-raised p-1.5 shadow-[0_12px_28px_rgba(0,0,0,0.6)]"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void handleDuplicate();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-left font-display text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
+                    >
+                      {copiedDone ? (
+                        <Check className="size-3.5 text-primary" strokeWidth={2.2} />
+                      ) : (
+                        <Copy className="size-3.5 text-muted-foreground" strokeWidth={1.7} />
+                      )}
+                      <span>Duplicate</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void handleExportSingle();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-left font-display text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
+                    >
+                      {exportedDone ? (
+                        <Check className="size-3.5 text-primary" strokeWidth={2.2} />
+                      ) : (
+                        <Download className="size-3.5 text-muted-foreground" strokeWidth={1.7} />
+                      )}
+                      <span>Export bundle</span>
+                    </button>
+
+                    <div className="my-0.5 h-px bg-border" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setDeleteError(null);
+                        setShowDeleteModal(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-left font-display text-[12.5px] font-medium text-destructive-text transition-colors hover:bg-destructive/10"
+                    >
+                      <Trash2 className="size-3.5" strokeWidth={1.7} />
+                      <span>Delete preset</span>
+                    </button>
+                  </div>
                 )}
-              </button>
-
-              <button
-                type="button"
-                className={iconStripButton}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void handleExportSingle();
-                }}
-                onKeyDown={(e) => e.stopPropagation()}
-                title="Export preset bundle (.chromadeck.json)"
-                aria-label={`Export preset ${preset.name}`}
-              >
-                {exportedDone ? (
-                  <Check className="icon-morph-in size-3.5 text-primary stroke-[2.2]" />
-                ) : (
-                  <Download className="icon-nudge-down size-3.5 stroke-[1.7]" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                className={cn(iconStripButton, "hover:bg-destructive/10 hover:text-destructive-text")}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setDeleteError(null);
-                  setShowDeleteModal(true);
-                }}
-                onKeyDown={(e) => e.stopPropagation()}
-                title="Delete preset"
-                aria-label={`Delete preset ${preset.name}`}
-              >
-                <Trash2 className="icon-trash-lift size-3.5 stroke-[1.7]" />
-              </button>
+              </div>
             </div>
           </div>
         </div>

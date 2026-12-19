@@ -3,6 +3,7 @@ import type { Monitor, Preset, ScheduleRule } from "../lib/types";
 import { listSchedules, saveSchedules } from "../lib/tauri";
 import { isOvernightWindow, normalizeHhmm, validateScheduleRule } from "../lib/schedule";
 import { scheduleTimelineSegments } from "../lib/spectrum";
+import { valueFor } from "../lib/edidKey";
 import { useScrollFade } from "../lib/useScrollFade";
 import {
   Dialog,
@@ -21,13 +22,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Clock, Moon, Plus, Sun, Trash2 } from "lucide-react";
+import { Keyboard, Moon, Plus, SlidersHorizontal, Sun, Trash2 } from "lucide-react";
 import { cn } from "cn";
 
 interface Props {
   open: boolean;
   monitors: Monitor[];
   presets: Preset[];
+  pins?: Record<string, string>;
+  onEditPreset?: (preset: Preset) => void;
   onClose: () => void;
   onSaved: (rules: ScheduleRule[]) => void;
 }
@@ -43,9 +46,12 @@ export default function ScheduleDialog({
   open,
   monitors,
   presets,
+  pins = {},
+  onEditPreset,
   onClose,
   onSaved,
 }: Props) {
+  const [activeTab, setActiveTab] = useState<"apps" | "schedules" | "hotkeys">("schedules");
   const [rules, setRules] = useState<ScheduleRule[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -73,6 +79,9 @@ export default function ScheduleDialog({
       active = false;
     };
   }, [open]);
+
+  const appPresets = presets.filter((p) => (p.attached_programs?.length ?? 0) > 0);
+  const hotkeyPresets = presets.filter((p) => Boolean(p.shortcut));
 
   const canAdd = monitors.length > 0 && presets.length > 0;
 
@@ -163,36 +172,82 @@ export default function ScheduleDialog({
         scrollBody={false}
         className="flex max-h-[86vh] w-[min(94vw,780px)] max-w-[780px] sm:max-w-[780px] flex-col"
       >
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-2.5">
-            <Clock className="size-5 text-primary" aria-hidden="true" />
-            <DialogTitle className="font-display text-[22px] font-semibold tracking-[-0.02em] text-foreground">
-              Display Schedules
-            </DialogTitle>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2.5">
+              <SlidersHorizontal className="size-5 text-primary" aria-hidden="true" />
+              <DialogTitle className="font-display text-[22px] font-semibold tracking-[-0.02em] text-foreground">
+                Automation
+              </DialogTitle>
+            </div>
+            <DialogDescription className="font-body text-[13px] text-muted-foreground">
+              Manage automatic preset switching across apps, time of day, and global hotkeys.
+            </DialogDescription>
           </div>
-          <DialogDescription className="font-body text-[13px] text-muted-foreground">
-            Automatically switch presets by local time of day. Overnight windows (21:00 → 07:00) wrap past midnight cleanly.
-          </DialogDescription>
+
+          <div
+            role="tablist"
+            aria-label="Automation categories"
+            className="inline-flex shrink-0 items-center gap-1 rounded-[8px] border border-border bg-background p-1"
+          >
+            {(
+              [
+                { id: "apps", label: `App Rules (${appPresets.length})` },
+                { id: "schedules", label: `Time Schedules (${rules.length})` },
+                { id: "hotkeys", label: `Hotkeys (${hotkeyPresets.length})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={cn(
+                  "rounded-[6px] px-3 py-1.5 font-display text-[12px] font-medium transition-colors",
+                  activeTab === tab.id
+                    ? "border border-primary-border bg-primary-subtle font-semibold text-primary"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {/* ── Precedence strip (flat inset, no redundant card border) ── */}
+        {/* ── Priority strip ── */}
         <div
           data-slot="schedule-precedence"
           className="flex flex-wrap items-center gap-2 rounded-[8px] bg-background px-3.5 py-2.5"
         >
           <span className="mono text-[10.5px] tracking-[0.06em] uppercase text-subtle-fg">
-            PRECEDENCE
+            PRIORITY
           </span>
-          <span className="mono rounded-[5px] border border-border bg-surface px-2 py-1 text-[11px] font-medium text-muted-foreground">
-            1 · Pinned
-          </span>
-          <span className="mono text-[12px] text-subtle-fg" aria-hidden="true">›</span>
-          <span className="mono rounded-[5px] border border-border bg-surface px-2 py-1 text-[11px] font-medium text-muted-foreground">
-            2 · Auto-apply
+          <span className="mono rounded-[5px] border border-warning-border bg-warning-subtle px-2 py-1 text-[11px] font-medium text-warning">
+            1 · Locked Monitor
           </span>
           <span className="mono text-[12px] text-subtle-fg" aria-hidden="true">›</span>
-          <span className="mono rounded-[5px] border border-primary-border bg-primary-subtle px-2 py-1 text-[11px] font-medium text-primary">
-            3 · Schedule
+          <span
+            className={cn(
+              "mono rounded-[5px] border px-2 py-1 text-[11px] font-medium",
+              activeTab === "apps"
+                ? "border-primary-border bg-primary-subtle text-primary"
+                : "border-border bg-surface text-muted-foreground",
+            )}
+          >
+            2 · App Rules
+          </span>
+          <span className="mono text-[12px] text-subtle-fg" aria-hidden="true">›</span>
+          <span
+            className={cn(
+              "mono rounded-[5px] border px-2 py-1 text-[11px] font-medium",
+              activeTab === "schedules"
+                ? "border-primary-border bg-primary-subtle text-primary"
+                : "border-border bg-surface text-muted-foreground",
+            )}
+          >
+            3 · Time Schedules
           </span>
           <span className="mono text-[12px] text-subtle-fg" aria-hidden="true">›</span>
           <span className="mono rounded-[5px] border border-border bg-surface px-2 py-1 text-[11px] font-medium text-muted-foreground">
@@ -214,7 +269,89 @@ export default function ScheduleDialog({
           ref={rulesScrollRef}
           className="scroll-fade-y -mx-2 -mt-1 flex min-h-[150px] flex-1 flex-col gap-4 overflow-y-auto px-2 pt-1 pb-4"
         >
-          {loading ? (
+          {activeTab === "apps" ? (
+            appPresets.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-[9px] border border-dashed border-border py-10 text-center">
+                <p className="font-mono text-[12.5px] text-muted-foreground">
+                  No app auto-apply rules configured
+                </p>
+                <p className="max-w-md font-body text-[12.5px] text-subtle-fg">
+                  Open any preset&apos;s Triggers tab to map executables like valorant.exe or premiere.exe.
+                </p>
+              </div>
+            ) : (
+              appPresets.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-border bg-surface p-4"
+                >
+                  <div className="flex min-w-0 flex-1 flex-col gap-2">
+                    <span className="truncate font-display text-[14px] font-semibold text-foreground">
+                      {p.name}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(p.attached_programs ?? []).map((prog) => (
+                        <span
+                          key={prog}
+                          className="mono rounded-[5px] border border-border-hover bg-background px-2 py-0.5 text-[11px] text-primary"
+                        >
+                          {prog}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  {onEditPreset && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onEditPreset(p)}
+                    >
+                      Edit triggers
+                    </Button>
+                  )}
+                </div>
+              ))
+            )
+          ) : activeTab === "hotkeys" ? (
+            hotkeyPresets.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-[9px] border border-dashed border-border py-10 text-center">
+                <p className="font-mono text-[12.5px] text-muted-foreground">
+                  No global hotkeys assigned
+                </p>
+                <p className="max-w-md font-body text-[12.5px] text-subtle-fg">
+                  Open any preset&apos;s Triggers tab to record a global shortcut like Ctrl+Alt+F1.
+                </p>
+              </div>
+            ) : (
+              hotkeyPresets.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between gap-3 rounded-[8px] border border-border bg-surface p-4"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="mono inline-flex items-center gap-1.5 rounded-[6px] border border-primary-border bg-primary-subtle px-2.5 py-1 text-[11.5px] font-medium text-primary">
+                      <Keyboard className="size-3.5" />
+                      {p.shortcut}
+                    </span>
+                    <span className="truncate font-display text-[14px] font-semibold text-foreground">
+                      {p.name}
+                    </span>
+                  </div>
+                  {onEditPreset && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onEditPreset(p)}
+                    >
+                      Edit shortcut
+                    </Button>
+                  )}
+                </div>
+              ))
+            )
+          ) : loading ? (
             <div className="flex flex-1 items-center justify-center py-8 font-mono text-[12px] text-muted-foreground">
               Loading schedules…
             </div>
@@ -240,6 +377,7 @@ export default function ScheduleDialog({
                   ? selectedPreset.color_tag
                   : "#5eead4";
 
+              const isMonitorLocked = Boolean(valueFor(pins, rule.edid_id));
               return (
                 <div
                   key={rule.id || index}
@@ -249,7 +387,7 @@ export default function ScheduleDialog({
                     !rule.enabled && "opacity-55",
                   )}
                 >
-                  {/* Row 1: Checkbox + Monitor Select + Preset Select + Delete */}
+                  {/* Row 1: Checkbox + Monitor Select + Preset Select + Status + Delete */}
                   <div className="flex flex-wrap items-center gap-3">
                     <Checkbox
                       checked={rule.enabled}
@@ -327,6 +465,16 @@ export default function ScheduleDialog({
                         </SelectContent>
                       </Select>
                     </div>
+
+                    {isMonitorLocked ? (
+                      <span className="mono shrink-0 rounded-[5px] border border-warning-border bg-warning-subtle px-2 py-1 text-[10.5px] font-medium text-warning">
+                        Paused · Monitor is locked
+                      </span>
+                    ) : rule.enabled ? (
+                      <span className="mono shrink-0 rounded-[5px] border border-primary-border bg-primary-subtle px-2 py-1 text-[10.5px] font-medium text-primary">
+                        Active
+                      </span>
+                    ) : null}
 
                     <button
                       type="button"
@@ -449,17 +597,21 @@ export default function ScheduleDialog({
         </div>
 
         <DialogFooter className="flex items-center justify-between gap-2 border-t border-border pt-3 sm:justify-between">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={addRule}
-            disabled={!canAdd || saving}
-            className="border-border-hover bg-surface"
-          >
-            <Plus className="size-[13px]" />
-            Add schedule
-          </Button>
+          <div>
+            {activeTab === "schedules" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={addRule}
+                disabled={!canAdd || saving}
+                className="border-border-hover bg-surface"
+              >
+                <Plus className="size-[13px]" />
+                Add schedule
+              </Button>
+            )}
+          </div>
           <div className="flex items-center gap-2">
             <Button
               type="button"
@@ -477,7 +629,7 @@ export default function ScheduleDialog({
               onClick={() => void handleSave()}
               disabled={saving || loading}
             >
-              {saving ? "Saving…" : "Save schedules"}
+              {saving ? "Saving…" : "Save changes"}
             </Button>
           </div>
         </DialogFooter>
